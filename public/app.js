@@ -56,10 +56,41 @@ const wordmark = () => h('span', { className: 'wordmark' }, 'Balaji Milk ', h('e
 const video = (src, loop = true) => h('video', { src, autoplay: true, muted: true, loop, playsInline: true });
 const topbar = (who, title, onProfile, sub) => h('header', { className: 'topbar' },
   h('button', { type: 'button', className: 'profile', ariaLabel: 'My profile', onclick: onProfile }, who),
-  h('div', {}, h('small', {}, sub || now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })), h('strong', {}, title)));
+  h('div', {}, h('small', {}, sub || now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })), h('strong', {}, title)),
+  tools());
 const banner = (title, text, action) => h('div', { className: 'banner' },
   h('img', { src: 'rider.png', alt: '' }), h('div', {}, h('h2', {}, title), h('p', {}, text), action));
 const tel = n => String(n || '').replace(/[^\d+]/g, '');
+
+/* ---------- light / dark and snow ---------- */
+const pref = (k, v) => { try { if (v === undefined) return localStorage.getItem(k); localStorage.setItem(k, v); } catch { return null; } };
+let theme = pref('theme'), snowOn = pref('snow') !== 'off';
+const isDark = () => theme ? theme === 'dark' : matchMedia('(prefers-color-scheme: dark)').matches;
+function applyTheme() {
+  if (theme) document.documentElement.dataset.theme = theme;
+  document.querySelector('meta[name=theme-color]').content = isDark() ? '#0f160d' : '#355e1d';
+}
+function snow() {
+  document.querySelector('.snow')?.remove();
+  if (!snowOn) return;
+  const flakes = Array.from({ length: 40 }, () => {
+    const size = 3 + Math.random() * 6, secs = 7 + Math.random() * 10;
+    return h('i', { className: 'flake', style: `left:${Math.random() * 100}%;width:${size}px;height:${size}px;opacity:${0.55 + Math.random() * 0.4};animation-duration:${secs}s;animation-delay:-${Math.random() * secs}s;--drift:${Math.random() * 60 - 30}px` });
+  });
+  document.body.append(h('div', { className: 'snow', ariaHidden: 'true' }, flakes));
+}
+function tools() {
+  const mode = btn('', () => { theme = isDark() ? 'light' : 'dark'; pref('theme', theme); applyTheme(); label(); }, 'tool');
+  const flake = btn('❄', () => { snowOn = !snowOn; pref('snow', snowOn ? 'on' : 'off'); snow(); label(); }, 'tool');
+  const label = () => {
+    mode.textContent = isDark() ? '☀' : '☾'; mode.ariaLabel = isDark() ? 'Switch to light mode' : 'Switch to dark mode';
+    flake.ariaLabel = snowOn ? 'Turn snow off' : 'Turn snow on'; flake.setAttribute('aria-pressed', snowOn);
+  };
+  label();
+  return h('div', { className: 'tools' }, flake, mode);
+}
+applyTheme();
+snow();
 
 /* ---------- sound and alerts ---------- */
 let audio, wake;
@@ -126,7 +157,7 @@ function loginScreen(message) {
   }
   pick(); msg.textContent = message || '';
   screen('login',
-    h('div', { className: 'login-art' }, h('div', { className: 'login-brand' }, wordmark(), h('p', {}, 'Delivery partner app')), video('rider-wave.mp4')),
+    h('div', { className: 'login-art' }, h('div', { className: 'login-brand' }, wordmark(), h('p', {}, 'Delivery partner app')), video('rider-wave.mp4'), tools()),
     h('form', { className: 'login-form', onsubmit: async e => {
       e.preventDefault(); unlockSound();
       msg.textContent = 'Signing in…'; wanted = loginRole;

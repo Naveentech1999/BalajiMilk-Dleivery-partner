@@ -1,6 +1,7 @@
 /* Colours and shapes follow the Balaji Milk Point app. */
 :root{--bg:#f1f4ea;--card:#fff;--field:#eef2e6;--ink:#1d2b16;--mute:#6b7862;--line:#e2e8d8;--brand:#355e1d;--gtext:#355e1d;--soft:#e4efcf;--tint:#f1f7d8;--banner:linear-gradient(120deg,#cfe78f,#f1f7d8 55%,#dcee9f);--grad:linear-gradient(115deg,#354a18 0%,#5c8526 55%,#9ccc45 100%);--sun:#e5a12f;--ok:#4a8226;--bad:#b83a32;--head:'Plus Jakarta Sans',system-ui,sans-serif}
-@media (prefers-color-scheme:dark){:root{--bg:#0f160d;--card:#1a2517;--field:#233020;--tint:#223020;--line:#2c3b27;--mute:#9cb08f;--ink:#e6efdc;--soft:#27391f;--gtext:#a9da6b;--brand:#4a8226;--bad:#ef7b72;color-scheme:dark}}
+:root[data-theme=dark]{--bg:#0f160d;--card:#1a2517;--field:#233020;--tint:#223020;--line:#2c3b27;--mute:#9cb08f;--ink:#e6efdc;--soft:#27391f;--gtext:#a9da6b;--brand:#4a8226;--bad:#ef7b72;color-scheme:dark}
+@media (prefers-color-scheme:dark){:root:not([data-theme=light]){--bg:#0f160d;--card:#1a2517;--field:#233020;--tint:#223020;--line:#2c3b27;--mute:#9cb08f;--ink:#e6efdc;--soft:#27391f;--gtext:#a9da6b;--brand:#4a8226;--bad:#ef7b72;color-scheme:dark}}
 *{box-sizing:border-box;-webkit-tap-highlight-color:transparent}
 body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.45 var(--head)}
 h1,h2,h3{margin:0 0 6px;line-height:1.2;letter-spacing:-.01em}h1{font-size:25px}h2{margin-top:14px;font-size:17px}h3{font-size:15px}
@@ -57,3 +58,14 @@ label{display:block;font-size:12px;font-weight:700;color:var(--mute);margin-bott
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
 .seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--field);border-radius:16px;padding:4px}.seg button{border:0;background:transparent;color:var(--mute);border-radius:12px}.seg button.on{background:var(--card);color:var(--gtext);box-shadow:0 2px 8px #355e1d26}
 .login-form>input{width:100%}
+
+/* ---- light/dark and snow buttons ---- */
+.tools{display:flex;gap:6px;margin-left:auto;flex:none}
+.tool{width:40px;height:40px;min-height:40px;padding:0;border-radius:50%;border:0;background:#ffffff33;color:#fff;font-size:18px}
+.tool[aria-pressed=false]{opacity:.55}
+.topbar>div:not(.tools){flex:1}
+.login-art>.tools{position:absolute;z-index:2;top:max(12px,env(safe-area-inset-top));right:12px}
+.snow{position:fixed;inset:0;pointer-events:none;z-index:80;overflow:hidden}
+.flake{position:absolute;top:-12px;border-radius:50%;background:#e3f2ff;border:1px solid #6fa8dc;box-shadow:0 0 5px #6fa8dccc;animation:fall linear infinite}
+@keyframes fall{0%{transform:translate3d(0,-10px,0)}50%{transform:translate3d(var(--drift),55vh,0)}100%{transform:translate3d(calc(var(--drift)*-1),108vh,0)}}
+@media(prefers-reduced-motion:reduce){.snow{display:none}}

@@ -318,6 +318,15 @@ function boyApp(me) {
     dialog('Check all customers', h('p', {}, h('strong', {}, title)),
       list.map(c => h('div', { className: 'card alert' }, h('strong', {}, c.name), h('div', {}, c.address), S.stops[c.id]?.reason && h('div', {}, S.stops[c.id].reason))));
   }
+  // "Undo start route": the database keeps the day's run, so this phone remembers that it was undone.
+  const undoneKey = () => `undone-${today}-${me.id}`;
+  function undoStart() {
+    if (!confirm('Undo Start route? Every delivery marked today goes back to Pending.')) return;
+    due().filter(c => stopStatus(c) !== 'pending').forEach(c => save(setDoc(doc(runRef, 'stops', c.id), { status: 'pending', reason: '', updatedAt: serverTimestamp() })));
+    if (S.saved?.finishedAt) save(updateDoc(runRef, { finishedAt: null }));
+    pref(undoneKey(), '1'); S.run = null; S.open = false; S.warned.clear();
+    document.querySelector('.backdrop')?.remove(); toast('Route start undone.'); go('home');
+  }
   function mark(c, status, reason = '') {
     unlockSound(); S.lastTap = Date.now();
     save(setDoc(doc(runRef, 'stops', c.id), { status, reason, updatedAt: serverTimestamp() }));
@@ -340,7 +349,9 @@ function boyApp(me) {
   }
   async function start() {
     unlockSound(); S.open = true; S.lastTap = Date.now(); S.tab = 'pending';
-    if (!S.run) save(setDoc(runRef, { date: today, routeId: me.routeId, boyId: me.id, startedAt: serverTimestamp() }));
+    pref(undoneKey(), '');
+    if (!S.saved) save(setDoc(runRef, { date: today, routeId: me.routeId, boyId: me.id, startedAt: serverTimestamp() }));
+    S.run = S.saved || S.run;
     locate(); draw();
   }
   function finish() {
@@ -356,6 +367,7 @@ function boyApp(me) {
   function profileCards() {
     const help = tel(S.settings.helpPhone);
     return [
+      S.run && btn('Undo Start route', undoStart, 'wide'),
       h('div', { className: 'card' }, h('h3', {}, me.name), h('div', {}, 'Login: ' + me.phone),
         h('div', {}, 'Route: ' + (S.route?.name || me.routeId)),
         h('div', {}, 'Salary: ₹' + Number(me.salary).toLocaleString('en-IN') + ' per month')),
@@ -498,7 +510,7 @@ function boyApp(me) {
   got('route', doc(db, 'routes', me.routeId), s => { S.route = s.data(); });
   got('customers', mine('customers'), s => { S.customers = rows(s); });
   got('subs', mine('subscriptions'), s => { S.subs = Object.fromEntries(rows(s).map(x => [x.id, x])); });
-  got('run', runRef, s => { S.run = s.data() || null; });
+  got('run', runRef, s => { S.saved = s.data() || null; S.run = pref(undoneKey()) ? null : S.saved; });
   got('stops', collection(runRef, 'stops'), s => { S.stops = Object.fromEntries(rows(s).map(x => [x.id, x])); });
 }
 

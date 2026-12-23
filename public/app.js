@@ -70,7 +70,7 @@ function brandBoxes(subs, removed = []) {
   const minus = removed.reduce((n, s) => n + Number(s.quantity), 0);
   const all = [...brands.values()].flatMap(x => Object.values(x.types)).reduce((a, b) => a + b, 0);
   return h('div', {}, h('div', { className: 'row between' }, h('h2', {}, 'Milk for today'), h('strong', {}, packets(all))),
-    minus > 0 && h('div', { className: 'card alert' }, `${packets(minus)} removed because of reported issues.`),
+    minus > 0 && h('div', { className: 'card mute' }, `${packets(minus)} removed because of reported issues.`),
     [...brands.values()].map(x => h('div', { className: 'card brand' }, h('div', { className: 'row between' }, h('h3', {}, x.name), h('strong', {}, total(x.types))),
       h('div', { className: 'litres' }, Object.entries(x.types).map(([t, v]) => h('div', { className: v ? 'on' : '' }, h('span', {}, t), h('b', {}, v)))))));
 }

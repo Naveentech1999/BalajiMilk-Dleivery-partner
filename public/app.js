@@ -65,15 +65,27 @@ onAuthStateChanged(auth, async user => {
   reset();
   if (!user) return loginScreen();
   screen(true, h('p', { className: 'msg' }, 'Loading your account…'));
+  // Each account may always read its own admins record, so a refusal there means the rules.
+  let problem;
   try {
     if ((await getDoc(doc(db, 'admins', user.uid))).exists()) return adminApp();
-    const me = await getDoc(doc(db, 'deliveryBoys', user.uid));
-    if (me.exists() && me.data().active) return boyApp({ id: user.uid, ...me.data() });
-    throw { code: 'permission-denied' };
   } catch (err) {
+    problem = err.code === 'permission-denied'
+      ? 'Firestore rules are not published. Paste firestore.rules into Firestore Database > Rules and click Publish.'
+      : explain(err);
+  }
+  if (!problem) {
+    const noRecord = `No record found for this account. For an admin, add admins/${user.uid} in Firestore. For a delivery boy, add an active deliveryBoys record with this UID.`;
+    try {
+      const me = await getDoc(doc(db, 'deliveryBoys', user.uid));
+      if (me.exists() && me.data().active) return boyApp({ id: user.uid, ...me.data() });
+      problem = noRecord;
+    } catch (err) { problem = err.code === 'permission-denied' ? noRecord : explain(err); }
+  }
+  {
     screen(true, h('div', { className: 'card' },
       h('h1', {}, 'No access yet'),
-      h('p', {}, explain(err)),
+      h('p', {}, problem),
       h('p', { className: 'mute' }, 'Your User UID: ' + user.uid),
       btn('Sign out', () => signOut(auth), 'pri')));
   }

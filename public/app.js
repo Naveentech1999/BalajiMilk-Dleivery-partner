@@ -55,15 +55,23 @@ const dueToday = (c, sub) => c.active && sub && (sub.days || []).includes(DAYS[n
 
 const HEADER = 'Balaji Milk Delivery Partner';
 const MILK_TYPES = ['TM', 'CM', 'SM', 'WM', 'A2', 'Gold'];
-// Today's litres for each milk type, one box each.
-function litreBoxes(subs) {
-  const ml = Object.fromEntries(MILK_TYPES.map(t => [t, 0]));
-  subs.forEach(s => { const t = s.milkType || 'Other'; ml[t] = (ml[t] || 0) + s.quantity * s.packetMl; });
-  const litres = v => (v / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' L';
-  return h('div', { className: 'card' }, h('div', { className: 'row between' }, h('h3', {}, 'Milk for today'), h('strong', {}, litres(Object.values(ml).reduce((a, b) => a + b, 0)))),
-    h('div', { className: 'litres' }, Object.entries(ml).map(([t, v]) => h('div', { className: v ? 'on' : '' }, h('span', {}, t), h('b', {}, litres(v))))));
-}
 const BRANDS = ['Amul', 'Heritage', 'Vijaya', 'Jersey', 'Nandini', 'Mother Dairy'];
+// Today's litres: one card for each brand, with a box for every milk type.
+const litres = ml => (ml / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' L';
+const total = boxes => litres(Object.values(boxes).reduce((a, b) => a + b, 0));
+function brandBoxes(subs) {
+  const empty = () => Object.fromEntries(MILK_TYPES.map(t => [t, 0]));
+  const brands = new Map(BRANDS.map(n => [n.toLowerCase(), { name: n, types: empty() }]));
+  subs.forEach(s => {
+    const name = (s.brand || 'Other').trim(), key = name.toLowerCase(), type = s.milkType || 'Other';
+    if (!brands.has(key)) brands.set(key, { name, types: empty() });
+    const t = brands.get(key).types; t[type] = (t[type] || 0) + s.quantity * s.packetMl;
+  });
+  const all = [...brands.values()].flatMap(x => Object.values(x.types)).reduce((a, b) => a + b, 0);
+  return h('div', {}, h('div', { className: 'row between' }, h('h2', {}, 'Milk for today'), h('strong', {}, litres(all))),
+    [...brands.values()].map(x => h('div', { className: 'card brand' }, h('div', { className: 'row between' }, h('h3', {}, x.name), h('strong', {}, total(x.types))),
+      h('div', { className: 'litres' }, Object.entries(x.types).map(([t, v]) => h('div', { className: v ? 'on' : '' }, h('span', {}, t), h('b', {}, litres(v))))))));
+}
 const initials = p => (p?.shortName || (p?.name || 'A').split(/\s+/).map(w => w[0]).join('')).slice(0, 3).toUpperCase();
 const loginEmail = id => (id.includes('@') ? id : id.replace(/\D/g, '').slice(-10) + '@balaji.app').toLowerCase();
 const wordmark = () => h('span', { className: 'wordmark' }, 'Balaji Milk ', h('em', {}, 'Delivery'));
@@ -258,7 +266,7 @@ onAuthStateChanged(auth, async user => {
 /* ---------- delivery boy ---------- */
 function boyApp(me) {
   restart = () => boyApp(me);
-  const S = { customers: [], subs: {}, stops: {}, run: null, route: null, settings: {}, filter: 'all', here: null, open: false, warned: new Set(), lastTap: Date.now() };
+  const S = { customers: [], subs: {}, stops: {}, run: null, route: null, settings: {}, tab: 'home', here: null, open: false, warned: new Set(), lastTap: Date.now() };
   const runRef = doc(db, 'runs', today + '_' + me.routeId);
 
   const stopStatus = c => S.stops[c.id]?.status || 'pending';
@@ -291,7 +299,7 @@ function boyApp(me) {
       () => toast('Location not available. Showing the saved stop order.'), { enableHighAccuracy: true, timeout: 15000 });
   }
   async function start() {
-    unlockSound(); S.open = true; S.lastTap = Date.now();
+    unlockSound(); S.open = true; S.lastTap = Date.now(); S.tab = 'pending';
     if (!S.run) save(setDoc(runRef, { date: today, routeId: me.routeId, boyId: me.id, startedAt: serverTimestamp() }));
     locate(); draw();
     try { if (window.Notification?.permission === 'default') await Notification.requestPermission(); } catch {}
@@ -307,9 +315,10 @@ function boyApp(me) {
       btn('Keep delivering', () => document.querySelector('.backdrop').remove(), 'pri'),
       btn('Finish anyway', () => { document.querySelector('.backdrop').remove(); save(updateDoc(runRef, { finishedAt: serverTimestamp() })); })));
   }
-  function profile() {
+  const go = tab => { S.tab = tab; draw(); window.scrollTo(0, 0); };
+  function profileCards() {
     const help = tel(S.settings.helpPhone);
-    dialog('My profile',
+    return [
       h('div', { className: 'card' }, h('h3', {}, me.name), h('div', {}, 'Login: ' + me.phone),
         h('div', {}, 'Route: ' + (S.route?.name || me.routeId)),
         h('div', {}, 'Salary: ₹' + Number(me.salary).toLocaleString('en-IN') + ' per month')),
@@ -322,8 +331,9 @@ function boyApp(me) {
         // Stop reminders reaching this phone after logout.
         await Promise.race([deleteDoc(doc(db, 'pushTokens', me.id)).catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
         signOut(auth);
-      }, 'wide danger'));
+      }, 'wide danger')];
   }
+  const profile = () => dialog('My profile', profileCards());
 
   function card(c) {
     const s = stopStatus(c), sub = S.subs[c.id], d = metres(c);
@@ -353,23 +363,24 @@ function boyApp(me) {
     const skipped = list.filter(c => stopStatus(c) === 'pending' && c.order < reached);
     const state = !total ? 'No stops today' : !left ? 'Completed' : finished ? 'Finished with missed' : started ? 'In progress' : 'Not started';
     const late = started && !finished && n.pending > 0 && S.route?.cutoffTime && now.toTimeString().slice(0, 5) > S.route.cutoffTime;
-    const count = (key, label) => btn([], () => { S.filter = S.filter === key ? 'all' : key; draw(); }, S.filter === key ? 'pri' : '');
-    const counts = ['delivered','pending','issue'].map(k => { const b = count(k); b.replaceChildren(h('b', {}, n[k]), k[0].toUpperCase() + k.slice(1)); return b; });
+    const counts = [['delivered', 'Delivered', 'delivered'], ['pending', 'Pending', 'pending'], ['issue', 'Issue', 'pending']]
+      .map(([k, label, tab]) => btn([h('b', {}, n[k]), label], () => go(tab)));
     const bar = (v, color) => h('i', { style: `width:${total ? v / total * 100 : 0}%;background:var(${color})` });
-    const shown = list.filter(c => S.filter === 'all' || stopStatus(c) === S.filter);
-    const groups = new Map();
-    shown.filter(c => c.building).forEach(c => groups.set(c.building, [...(groups.get(c.building) || []), c]));
-    const houses = shown.filter(c => !c.building);
-    if (houses.length) groups.set('Individual houses', houses);
     const missed = list.filter(c => stopStatus(c) !== 'delivered');
+    // Customer cards, grouped by apartment.
+    const cards = shown => {
+      const groups = new Map();
+      shown.filter(c => c.building).forEach(c => groups.set(c.building, [...(groups.get(c.building) || []), c]));
+      const houses = shown.filter(c => !c.building);
+      if (houses.length) groups.set('Individual houses', houses);
+      return [...groups].map(([name, cs]) => [h('h2', {}, name), cs.map(card)]);
+    };
+    const none = text => h('div', { className: 'card' }, h('p', {}, text));
 
-    const riding = started;
-    screen('boy',
-      topbar(initials(me), HEADER, profile),
-      h('div', { className: 'page' },
-        !riding && banner(`Hello ${me.name.split(' ')[0]}`, !total ? 'No customers are due today.' : `${S.route?.name || me.routeId}: ${total} customers today`,
-          total > 0 && btn(started ? 'Continue route' : 'Start route', start, 'cta')),
-        litreBoxes(list.map(c => S.subs[c.id])),
+    const pages = {
+      home: () => [
+        banner(`Hello ${me.name.split(' ')[0]}`, !total ? 'No customers are due today.' : `${S.route?.name || me.routeId}: ${total} customers today`,
+          total > 0 && !finished && btn(started ? 'Continue route' : 'Start route', start, 'cta')),
         h('div', { className: 'card' },
           h('div', { className: 'date' }, fullDate()),
           h('div', { className: 'row between' }, h('h3', {}, (S.route?.name || me.routeId) + ' today'), h('span', { className: 'badge ok' }, state)),
@@ -380,14 +391,30 @@ function boyApp(me) {
         late && h('div', { className: 'card alert' }, `It is past the ${S.route.cutoffTime} cut-off and ${n.pending} stops are pending.`),
         finished && missed.length > 0 && h('div', { className: 'card alert' }, h('h3', {}, 'Missed delivery alert'),
           missed.map(c => h('div', {}, `${c.name}, ${c.address}${S.stops[c.id]?.reason ? ' (' + S.stops[c.id].reason + ')' : ''}`))),
+        brandBoxes(list.map(c => S.subs[c.id]))],
+      pending: () => [
+        h('h1', {}, `Pending (${left})`),
         !finished && skipped.length > 0 && h('div', { className: 'card alert' }, h('h3', {}, `Missed customers (${skipped.length})`),
           h('p', { className: 'mute' }, 'You delivered to a later stop. Did you forget these?'),
           skipped.map(c => h('div', { className: 'line row between' },
             h('div', {}, h('strong', {}, c.name), h('div', {}, c.address)),
             btn('Delivered', () => mark(c, 'delivered'), 'pri')))),
-        riding && !S.here && btn('Show distances', locate, 'wide'),
-        riding && [...groups].map(([name, cs]) => [h('h2', {}, name), cs.map(card)]),
-        riding && !finished && total > 0 && btn('Finish route', finish, 'pri wide grad')));
+        !started ? [none(total ? 'Tap Start route to begin today’s deliveries.' : 'No customers are due today.'), total > 0 && btn('Start route', start, 'pri wide grad')] : [
+          !S.here && left > 0 && btn('Show distances', locate, 'wide'),
+          left ? cards(missed) : none('Nothing pending. Every customer has received milk.'),
+          !finished && total > 0 && btn('Finish route', finish, 'pri wide grad')]],
+      delivered: () => [
+        h('h1', {}, `Delivered (${n.delivered})`),
+        n.delivered ? cards(list.filter(c => stopStatus(c) === 'delivered')) : none('No deliveries marked yet.')],
+      settings: () => [h('h1', {}, 'Settings'), profileCards()],
+    };
+
+    const tabs = [['home', 'Home'], ['pending', `Pending (${left})`], ['delivered', `Delivered (${n.delivered})`], ['settings', 'Settings']]
+      .map(([k, label]) => btn(label, () => go(k), S.tab === k ? 'on' : ''));
+    screen('boy',
+      topbar(initials(me), HEADER, profile),
+      h('div', { className: 'page' }, pages[S.tab]()),
+      h('nav', { className: 'tabs' }, tabs));
   }
 
   // While the app is open: remind after 5 quiet minutes, and once when the cut-off time passes.
@@ -452,7 +479,7 @@ function adminApp(admin, user) {
     const all = S.customers.filter(c => dueToday(c, S.subs[c.id]));
     const delivered = all.filter(c => S.stops[c.routeId]?.[c.id]?.status === 'delivered').length;
     return h('div', {}, banner(fullDate(), `${delivered} of ${all.length} customers delivered`, btn('Assign routes', () => go('routes'), 'cta')),
-      litreBoxes(all.map(c => S.subs[c.id])),
+      brandBoxes(all.map(c => S.subs[c.id])),
       h('div', { className: 'grid' }, S.routes.map(r => {
       const list = S.customers.filter(c => c.routeId === r.id && dueToday(c, S.subs[c.id]));
       const st = c => S.stops[r.id]?.[c.id]?.status || 'pending';

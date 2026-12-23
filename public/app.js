@@ -109,23 +109,35 @@ function permissionRows() {
 }
 
 /* ---------- sign in ---------- */
+// Which login tab was used, and a message to show after sending someone back.
+let loginRole = 'boy', wanted = null, notice = '';
 function loginScreen(message) {
   const msg = h('p', { className: 'msg', role: 'alert' }, message || '');
   const password = h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password', placeholder: 'Password', ariaLabel: 'Password' });
+  const who = h('input', { name: 'who', required: true, autocomplete: 'username' });
+  const submit = h('button', { className: 'pri wide grad' });
+  const tabs = [['boy', 'Delivery boy'], ['admin', 'Admin']].map(([role, label]) => btn(label, () => { loginRole = role; pick(); }));
+  function pick() {
+    const admin = loginRole === 'admin';
+    tabs.forEach((t, i) => { const on = (i === 1) === admin; t.className = on ? 'on' : ''; t.setAttribute('aria-pressed', on); });
+    who.placeholder = who.ariaLabel = admin ? 'Admin email or mobile number' : 'Mobile number or email';
+    submit.textContent = admin ? 'Log in as Admin' : 'Log in as Delivery boy';
+    msg.textContent = '';
+  }
+  pick(); msg.textContent = message || '';
   screen('login',
     h('div', { className: 'login-art' }, h('div', { className: 'login-brand' }, wordmark(), h('p', {}, 'Delivery partner app')), video('rider-wave.mp4')),
     h('form', { className: 'login-form', onsubmit: async e => {
       e.preventDefault(); unlockSound();
-      msg.textContent = 'Signing in…';
+      msg.textContent = 'Signing in…'; wanted = loginRole;
       try { await signInWithEmailAndPassword(auth, loginEmail(e.target.elements.who.value.trim()), password.value); }
-      catch (err) { msg.textContent = explain(err); }
+      catch (err) { wanted = null; msg.textContent = explain(err); }
     } },
       h('h1', {}, 'Welcome Back'),
-      h('input', { name: 'who', required: true, autocomplete: 'username', placeholder: 'Email or mobile number', ariaLabel: 'Email or mobile number' }),
-      password,
+      h('div', { className: 'seg' }, tabs),
+      who, password,
       h('label', { className: 'check' }, h('input', { type: 'checkbox', onchange: e => password.type = e.target.checked ? 'text' : 'password' }), 'Show password'),
-      msg, h('button', { className: 'pri wide grad' }, 'Log In'),
-      h('p', { className: 'mute' }, 'Admin and delivery boy log in here. Your account decides which page opens.')));
+      msg, submit));
 }
 
 // Never leave the loading screen up for ever: give up after 15 seconds and say why.
@@ -135,13 +147,16 @@ const NO_DATABASE = 'The database did not answer. In the Firebase console, open 
 onAuthStateChanged(auth, async user => {
   reset();
   document.querySelector('.backdrop')?.remove();
-  if (!user) return loginScreen();
+  if (!user) { const text = notice; notice = ''; return loginScreen(text); }
   screen('', h('div', { className: 'splash' }, video('rider-ride.mp4', false), h('h1', {}, wordmark()), h('p', { className: 'msg' }, 'Loading your account…')));
   // Each account may always read its own admins record, so a refusal there means the rules.
   let problem;
   try {
     const record = await read(doc(db, 'admins', user.uid));
-    if (record.exists()) return adminApp(record.data(), user);
+    if (record.exists()) {
+      if (wanted === 'boy') { wanted = null; notice = 'This is an admin account. Use the Admin tab.'; return signOut(auth); }
+      wanted = null; return adminApp(record.data(), user);
+    }
   } catch (err) {
     problem = err.code === 'permission-denied'
       ? 'Firestore rules are not published. Paste firestore.rules into Firestore Database > Rules and click Publish.'
@@ -151,7 +166,10 @@ onAuthStateChanged(auth, async user => {
     const noRecord = `No record found for this account. For an admin, add admins/${user.uid} in Firestore. For a delivery boy, add an active deliveryBoys record with this UID.`;
     try {
       const me = await read(doc(db, 'deliveryBoys', user.uid));
-      if (me.exists() && me.data().active) return boyApp({ id: user.uid, ...me.data() });
+      if (me.exists() && me.data().active) {
+        if (wanted === 'admin') { wanted = null; notice = 'This is a delivery boy account. Use the Delivery boy tab.'; return signOut(auth); }
+        wanted = null; return boyApp({ id: user.uid, ...me.data() });
+      }
       problem = noRecord;
     } catch (err) { problem = err.code === 'permission-denied' ? noRecord : explain(err); }
   }

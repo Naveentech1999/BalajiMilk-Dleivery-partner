@@ -55,3 +55,5 @@ label{display:block;font-size:12px;font-weight:700;color:var(--mute);margin-bott
 .login-form{display:flex;flex-direction:column;gap:12px;padding:22px}.login-form h1{margin:0}.login-form>input{background:var(--field);border-radius:17px;min-height:52px}
 #toast{position:fixed;left:16px;right:16px;bottom:94px;max-width:520px;margin:auto;z-index:30;background:#1d2b16;color:#fff;padding:13px 16px;border-radius:14px}
 @media(prefers-reduced-motion:reduce){*{animation:none!important}}
+.seg{display:grid;grid-template-columns:1fr 1fr;gap:4px;background:var(--field);border-radius:16px;padding:4px}.seg button{border:0;background:transparent;color:var(--mute);border-radius:12px}.seg button.on{background:var(--card);color:var(--gtext);box-shadow:0 2px 8px #355e1d26}
+.login-form>input{width:100%}

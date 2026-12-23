@@ -340,7 +340,7 @@ function boyApp(me) {
     const dest = c.location ? c.location.latitude + ',' + c.location.longitude : encodeURIComponent(c.address);
     const nav = h('a', { className: 'btn', target: '_blank', rel: 'noopener', href: 'https://www.google.com/maps/dir/?api=1&destination=' + dest }, 'Navigate');
     const issue = h('select', { ariaLabel: 'Report an issue for ' + c.name, onchange: e => e.target.value && mark(c, 'issue', e.target.value) },
-      h('option', { value: '' }, 'Report issue'), ['Door locked','Customer refused','Out of stock','Other'].map(t => h('option', {}, t)));
+      h('option', { value: '' }, 'Report issue'), ['Absent','Door locked','Customer refused','Out of stock','Other'].map(t => h('option', {}, t)));
     return h('article', { className: 'card stop ' + s },
       h('div', { className: 'mute' }, `Stop ${c.order}` + (c.addressType === 'flat' || c.building ? `, flat ${c.flat || ''}` : ', individual house')),
       h('h3', {}, c.name), h('div', {}, c.address),

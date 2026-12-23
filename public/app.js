@@ -49,7 +49,7 @@ function screen(kind, ...kids) { root.className = kind || ''; root.replaceChildr
 const dueToday = (c, sub) => c.active && sub && (sub.days || []).includes(DAYS[now.getDay()]);
 
 const HEADER = 'Balaji Milk Delivery Partner';
-const MILK_TYPES = ['Cow milk', 'Buffalo milk', 'Toned milk', 'Full cream milk', 'Curd'];
+const MILK_TYPES = ['TM', 'CM', 'SM', 'WM', 'A2', 'Gold'];
 const BRANDS = ['Amul', 'Heritage', 'Vijaya', 'Jersey', 'Nandini', 'Mother Dairy'];
 const initials = p => (p?.shortName || (p?.name || 'A').split(/\s+/).map(w => w[0]).join('')).slice(0, 3).toUpperCase();
 const loginEmail = id => (id.includes('@') ? id : id.replace(/\D/g, '').slice(-10) + '@balaji.app').toLowerCase();

@@ -59,7 +59,7 @@ const BRANDS = ['Amul', 'Heritage', 'Vijaya', 'Nandini'];
 // Today's packets: one card for each brand, with a box for every milk type.
 const packets = n => `${n} ${n === 1 ? 'packet' : 'packets'}`;
 const total = boxes => packets(Object.values(boxes).reduce((a, b) => a + b, 0));
-function brandBoxes(subs) {
+function brandBoxes(subs, removed = []) {
   const empty = () => Object.fromEntries(MILK_TYPES.map(t => [t, 0]));
   const brands = new Map(BRANDS.map(n => [n.toLowerCase(), { name: n, types: empty() }]));
   subs.forEach(s => {
@@ -67,8 +67,10 @@ function brandBoxes(subs) {
     if (!brands.has(key)) brands.set(key, { name, types: empty() });
     const t = brands.get(key).types; t[type] = (t[type] || 0) + Number(s.quantity);
   });
+  const minus = removed.reduce((n, s) => n + Number(s.quantity), 0);
   const all = [...brands.values()].flatMap(x => Object.values(x.types)).reduce((a, b) => a + b, 0);
   return h('div', {}, h('div', { className: 'row between' }, h('h2', {}, 'Milk for today'), h('strong', {}, packets(all))),
+    minus > 0 && h('div', { className: 'card alert' }, `${packets(minus)} removed because of reported issues.`),
     [...brands.values()].map(x => h('div', { className: 'card brand' }, h('div', { className: 'row between' }, h('h3', {}, x.name), h('strong', {}, total(x.types))),
       h('div', { className: 'litres' }, Object.entries(x.types).map(([t, v]) => h('div', { className: v ? 'on' : '' }, h('span', {}, t), h('b', {}, v)))))));
 }
@@ -381,6 +383,7 @@ function boyApp(me) {
       home: () => [
         banner(`Hello ${me.name.split(' ')[0]}`, !total ? 'No customers are due today.' : `${S.route?.name || me.routeId}: ${total} customers today`,
           total > 0 && !finished && btn(started ? 'Continue route' : 'Start route', start, 'cta')),
+        brandBoxes(list.filter(c => stopStatus(c) !== 'issue').map(c => S.subs[c.id]), list.filter(c => stopStatus(c) === 'issue').map(c => S.subs[c.id])),
         h('div', { className: 'card' },
           h('div', { className: 'date' }, fullDate()),
           h('div', { className: 'row between' }, h('h3', {}, (S.route?.name || me.routeId) + ' today'), h('span', { className: 'badge ok' }, state)),
@@ -388,8 +391,7 @@ function boyApp(me) {
           h('p', {}, h('strong', {}, !total ? '' : left ? `${left} ${left > 1 ? 'customers still need' : 'customer still needs'} delivery` : 'Every customer has received milk.'))),
         late && h('div', { className: 'card alert' }, `It is past the ${S.route.cutoffTime} cut-off and ${n.pending} stops are pending.`),
         finished && missed.length > 0 && h('div', { className: 'card alert' }, h('h3', {}, 'Missed delivery alert'),
-          missed.map(c => h('div', {}, `${c.name}, ${c.address}${S.stops[c.id]?.reason ? ' (' + S.stops[c.id].reason + ')' : ''}`))),
-        brandBoxes(list.map(c => S.subs[c.id]))],
+          missed.map(c => h('div', {}, `${c.name}, ${c.address}${S.stops[c.id]?.reason ? ' (' + S.stops[c.id].reason + ')' : ''}`))),],
       pending: () => [
         h('h1', {}, `Pending (${left})`),
         !finished && skipped.length > 0 && h('div', { className: 'card alert' }, h('h3', {}, `Missed customers (${skipped.length})`),
@@ -479,7 +481,7 @@ function adminApp(admin, user) {
     const all = S.customers.filter(c => dueToday(c, S.subs[c.id]));
     const delivered = all.filter(c => S.stops[c.routeId]?.[c.id]?.status === 'delivered').length;
     return h('div', {}, banner(fullDate(), `${delivered} of ${all.length} customers delivered`, btn('Assign routes', () => go('routes'), 'cta')),
-      brandBoxes(all.map(c => S.subs[c.id])),
+      brandBoxes(all.filter(c => S.stops[c.routeId]?.[c.id]?.status !== 'issue').map(c => S.subs[c.id]), all.filter(c => S.stops[c.routeId]?.[c.id]?.status === 'issue').map(c => S.subs[c.id])),
       h('div', { className: 'grid' }, S.routes.map(r => {
       const list = S.customers.filter(c => c.routeId === r.id && dueToday(c, S.subs[c.id]));
       const st = c => S.stops[r.id]?.[c.id]?.status || 'pending';

@@ -3,3 +3,4 @@ node_modules/
 *.keystore
 *.jks
 serviceAccount*.json
+node_modules/

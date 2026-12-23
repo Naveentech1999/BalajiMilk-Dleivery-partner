@@ -1,6 +1,7 @@
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, collection, doc, getDoc, setDoc, updateDoc, onSnapshot, query, where, writeBatch, serverTimestamp, GeoPoint } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, collection, doc, getDoc, setDoc, updateDoc, onSnapshot, query, where, writeBatch, serverTimestamp, GeoPoint, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { getMessaging, getToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
 
 // Web config is public by design. Access is controlled by firestore.rules.
 const config = {
@@ -130,7 +131,7 @@ function permissionRows() {
     const n = 'Notification' in window ? Notification.permission : 'unsupported';
     box.replaceChildren(
       row('Sound alerts', 'Alarm when a customer is missed', audio?.state === 'running' ? 'granted' : '', () => { unlockSound(); setTimeout(() => { chime(); draw(); }, 100); }),
-      row('Notifications', 'Missed delivery message', n, async () => { await Notification.requestPermission(); draw(); }),
+      row('Notifications', 'Missed delivery message', n, async () => { await Notification.requestPermission(); draw(); registerPush(); }),
       row('Location', 'Distance to each customer', box.dataset.loc || '', () => navigator.geolocation.getCurrentPosition(() => { box.dataset.loc = 'granted'; draw(); }, () => { box.dataset.loc = 'denied'; draw(); })),
       row('Keep screen on', 'Screen stays awake on your route', !('wakeLock' in navigator) ? 'unsupported' : wake && !wake.released ? 'granted' : '', async () => { try { wake = await navigator.wakeLock.request('screen'); } catch { toast('Could not keep the screen on.'); } draw(); }));
   };
@@ -138,6 +139,19 @@ function permissionRows() {
   navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state !== 'prompt') { box.dataset.loc = p.state; draw(); } }).catch(() => {});
   return box;
 }
+
+/* ---------- push notifications ---------- */
+let pushKey = '', pushUser = null;
+// Saves this phone's push address so the reminder service can reach it when the app is closed.
+async function registerPush() {
+  if (!pushKey || !pushUser || window.Notification?.permission !== 'granted') return;
+  try {
+    const token = await getToken(getMessaging(app), { vapidKey: pushKey, serviceWorkerRegistration: await navigator.serviceWorker.ready });
+    if (token) await setDoc(doc(db, 'pushTokens', pushUser), { token, updatedAt: serverTimestamp() });
+  } catch (err) { console.error(err); toast('Could not switch on phone notifications. Ask your admin to check the setup.'); }
+}
+// A reminder that arrives while the app is open also plays the alarm.
+navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.reminder) { alarm(); toast(e.data.reminder); } });
 
 /* ---------- sign in ---------- */
 // Which login tab was used, and a message to show after sending someone back.
@@ -252,6 +266,7 @@ function boyApp(me) {
     if (!S.run) save(setDoc(runRef, { date: today, routeId: me.routeId, boyId: me.id, startedAt: serverTimestamp() }));
     locate(); draw();
     try { if (window.Notification?.permission === 'default') await Notification.requestPermission(); } catch {}
+    registerPush();
     try { wake = await navigator.wakeLock?.request('screen'); } catch {}
   }
   function finish() {
@@ -273,7 +288,12 @@ function boyApp(me) {
         help && h('div', { className: 'row' }, h('a', { className: 'btn pri', href: 'tel:' + help }, 'Call admin'),
           h('a', { className: 'btn', target: '_blank', rel: 'noopener', href: 'https://wa.me/' + (help.replace('+', '').length === 10 ? '91' : '') + help.replace('+', '') }, 'WhatsApp'))),
       h('h3', {}, 'App permissions'), permissionRows(),
-      btn('Log out', () => signOut(auth), 'wide danger'));
+      btn('Log out', async () => {
+        pushUser = null;
+        // Stop reminders reaching this phone after logout.
+        await Promise.race([deleteDoc(doc(db, 'pushTokens', me.id)).catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
+        signOut(auth);
+      }, 'wide danger'));
   }
 
   function card(c) {
@@ -310,7 +330,7 @@ function boyApp(me) {
     if (houses.length) groups.set('Individual houses', houses);
     const missed = list.filter(c => stopStatus(c) !== 'delivered');
 
-    const riding = S.open && started;
+    const riding = started;
     screen('boy',
       topbar(initials(me), HEADER, profile),
       h('div', { className: 'page' },
@@ -325,15 +345,26 @@ function boyApp(me) {
         late && h('div', { className: 'card alert' }, `It is past the ${S.route.cutoffTime} cut-off and ${n.pending} stops are pending.`),
         finished && missed.length > 0 && h('div', { className: 'card alert' }, h('h3', {}, 'Missed delivery alert'),
           missed.map(c => h('div', {}, `${c.name}, ${c.address}${S.stops[c.id]?.reason ? ' (' + S.stops[c.id].reason + ')' : ''}`))),
+        started && left > 0 && h('div', { className: 'card alert' }, h('h3', {}, `Pending customers (${left})`),
+          h('p', { className: 'mute' }, 'Check that you have not forgotten anyone.'),
+          list.filter(c => stopStatus(c) !== 'delivered').map(c => h('div', { className: 'line row between' },
+            h('div', {}, h('strong', {}, c.name), h('div', {}, c.address), S.stops[c.id]?.reason && h('div', { className: 'mute' }, S.stops[c.id].reason)),
+            btn('Delivered', () => mark(c, 'delivered'), 'pri')))),
         riding && !S.here && btn('Show distances', locate, 'wide'),
         riding && [...groups].map(([name, cs]) => [h('h2', {}, name), cs.map(card)]),
         riding && !finished && total > 0 && btn('Finish route', finish, 'pri wide grad')));
   }
 
   // While the app is open: remind after 5 quiet minutes, and once when the cut-off time passes.
-  let cutoffWarned = false;
+  let cutoffWarned = false, startNag = 0;
   timers.push(setInterval(() => {
-    if (!S.run || S.run.finishedAt) return;
+    if (!S.run) {
+      const [hh, mm] = (S.settings.startTime || '06:30').split(':').map(Number), at = new Date();
+      const late = at.getHours() * 60 + at.getMinutes() - (hh * 60 + mm);
+      if (late >= 0 && late <= 360 && due().length && Date.now() - startNag > 5 * 60000) { startNag = Date.now(); alarm(); toast('Please tap Start route.'); }
+      return;
+    }
+    if (S.run.finishedAt) return;
     const rest = pending(); if (!rest.length) return;
     const passed = S.route?.cutoffTime && new Date().toTimeString().slice(0, 5) > S.route.cutoffTime;
     if (passed && !cutoffWarned) { cutoffWarned = true; S.lastTap = Date.now(); warn(`Cut-off time passed. ${rest.length} still pending:`, rest); }
@@ -341,7 +372,8 @@ function boyApp(me) {
   }, 20000));
 
   // Help details are optional, so a refusal (old rules) is ignored.
-  unsubs.push(onSnapshot(doc(db, 'settings', 'app'), x => { S.settings = x.data() || {}; }, () => {}));
+  pushUser = me.id;
+  unsubs.push(onSnapshot(doc(db, 'settings', 'app'), x => { S.settings = x.data() || {}; pushKey = S.settings.vapidKey || ''; registerPush(); draw(); }, () => {}));
   const mine = name => query(collection(db, name), where('routeId', '==', me.routeId));
   listen(doc(db, 'routes', me.routeId), s => { S.route = s.data(); draw(); });
   listen(mine('customers'), s => { S.customers = rows(s); draw(); });
@@ -352,7 +384,7 @@ function boyApp(me) {
 
 /* ---------- admin ---------- */
 function adminApp(admin, user) {
-  const S = { tab: 'today', routes: [], boys: [], customers: [], subs: {}, stops: {}, editC: null, editB: null, routeFor: '', settings: {} };
+  const S = { tab: 'today', routes: [], boys: [], customers: [], subs: {}, stops: {}, editC: null, editB: null, routeFor: '', settings: {}, phones: new Set() };
   const body = h('div');
   const tabs = h('div', { className: 'row' });
   const routeName = id => S.routes.find(r => r.id === id)?.name || id;
@@ -471,6 +503,7 @@ function adminApp(admin, user) {
     // A disabled input is left out of FormData; the saved phone is used when editing.
     const list = S.boys.map(x => h('div', { className: 'card' }, h('h3', {}, x.name + (x.active ? '' : ' (blocked)')),
       h('div', { className: 'mute' }, `${x.phone}, ${routeName(x.routeId)}`),
+      h('div', { className: 'mute' }, S.phones.has(x.id) ? 'Phone notifications: on' : 'Phone notifications: off'),
       h('div', { className: 'row' }, btn('Edit', () => { S.editB = x; draw(); }),
         btn(x.active ? 'Block' : 'Allow', () => save(updateDoc(doc(db, 'deliveryBoys', x.id), { active: !x.active }))))));
     return h('div', { className: 'split' }, form, h('div', {}, list));
@@ -510,10 +543,13 @@ function adminApp(admin, user) {
     const x = S.settings;
     return h('div', { className: 'split' }, h('form', { className: 'card', onsubmit: e => {
       e.preventDefault();
-      save(setDoc(doc(db, 'settings', 'app'), data(e.target))); document.activeElement.blur(); toast('Help details saved.');
+      save(setDoc(doc(db, 'settings', 'app'), data(e.target))); document.activeElement.blur(); toast('Settings saved.');
     } }, h('h3', {}, 'Help shown to delivery boys'),
       field('Help phone number', 'helpPhone', { value: x.helpPhone || '', inputMode: 'tel' }),
       field('Help message', 'helpText', { value: x.helpText || '', maxLength: 200 }),
+      h('h3', {}, 'Reminders'),
+      field('Remind to start the route at', 'startTime', { type: 'time', required: true, value: x.startTime || '06:30' }),
+      field('Web push key (from Firebase Cloud Messaging)', 'vapidKey', { value: x.vapidKey || '', autocomplete: 'off' }),
       h('button', { className: 'pri wide' }, 'Save')),
       h('div', {}, h('div', { className: 'card' }, h('h3', {}, admin.name || 'Admin'), h('div', { className: 'mute' }, user.email), btn('Log out', () => signOut(auth), 'danger'))));
   }
@@ -529,6 +565,7 @@ function adminApp(admin, user) {
   screen('admin', topbar(initials(admin), HEADER, () => go('settings'), 'Admin'), h('div', { className: 'page' }, body), tabs);
   draw();
   unsubs.push(onSnapshot(doc(db, 'settings', 'app'), x => { S.settings = x.data() || {}; refresh(); }, () => {}));
+  unsubs.push(onSnapshot(collection(db, 'pushTokens'), s => { S.phones = new Set(rows(s).map(x => x.id)); refresh(); }, () => {}));
   listen(collection(db, 'routes'), s => {
     S.routes = rows(s);
     S.routes.filter(r => !watched.has(r.id)).forEach(r => {

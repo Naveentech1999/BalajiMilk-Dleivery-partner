@@ -23,6 +23,11 @@ service cloud.firestore {
       allow read: if isBoy() || isAdmin();
       allow write: if isAdmin();
     }
+    // Phone push addresses. The reminder service reads them with its own server key.
+    match /pushTokens/{id} {
+      allow get, create, update, delete: if isBoy() && request.auth.uid == id;
+      allow read: if isAdmin();
+    }
     match /admins/{id} {
       allow get: if signedIn() && request.auth.uid == id;
     }

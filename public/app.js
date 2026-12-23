@@ -117,7 +117,7 @@ applyTheme();
 snow();
 
 /* ---------- sound and alerts ---------- */
-let audio, wake;
+let audio;
 function unlockSound() {
   try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
 }
@@ -156,8 +156,7 @@ function permissionRows() {
     box.replaceChildren(
       row('Sound alerts', 'Alarm when a customer is missed', audio?.state === 'running' ? 'granted' : '', () => { unlockSound(); setTimeout(() => { chime(); draw(); }, 100); }),
       row('Notifications', 'Missed delivery message', n, async () => { await Notification.requestPermission(); draw(); registerPush(); }),
-      row('Location', 'Distance to each customer', box.dataset.loc || '', () => navigator.geolocation.getCurrentPosition(() => { box.dataset.loc = 'granted'; draw(); }, () => { box.dataset.loc = 'denied'; draw(); })),
-      row('Keep screen on', 'Screen stays awake on your route', !('wakeLock' in navigator) ? 'unsupported' : wake && !wake.released ? 'granted' : '', async () => { try { wake = await navigator.wakeLock.request('screen'); } catch { toast('Could not keep the screen on.'); } draw(); }));
+      row('Location', 'Distance to each customer', box.dataset.loc || '', () => navigator.geolocation.getCurrentPosition(() => { box.dataset.loc = 'granted'; draw(); }, () => { box.dataset.loc = 'denied'; draw(); })));
   };
   draw();
   navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state !== 'prompt') { box.dataset.loc = p.state; draw(); } }).catch(() => {});
@@ -306,7 +305,6 @@ function boyApp(me) {
     locate(); draw();
     try { if (window.Notification?.permission === 'default') await Notification.requestPermission(); } catch {}
     registerPush();
-    try { wake = await navigator.wakeLock?.request('screen'); } catch {}
   }
   function finish() {
     unlockSound();

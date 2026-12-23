@@ -16,7 +16,7 @@ const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
 const now = new Date();
 const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-');
 const root = document.getElementById('root');
-let unsubs = [], toastTimer;
+let unsubs = [], timers = [], toastTimer;
 
 const clean = kids => kids.flat(Infinity).filter(k => k !== null && k !== undefined && k !== false);
 function h(tag, props = {}, ...kids) {
@@ -41,34 +41,101 @@ const fail = err => toast(explain(err));
 const save = p => p.catch(fail);
 const listen = (ref, fn) => unsubs.push(onSnapshot(ref, fn, fail));
 const rows = s => s.docs.map(d => ({ id: d.id, ...d.data() }));
-function reset() { unsubs.forEach(f => f()); unsubs = []; }
-function screen(narrow, ...kids) { root.className = narrow ? 'narrow' : ''; root.replaceChildren(...clean(kids)); }
+function reset() { unsubs.forEach(f => f()); unsubs = []; timers.forEach(clearInterval); timers = []; }
+function screen(kind, ...kids) { root.className = kind || ''; root.replaceChildren(...clean(kids)); }
 const dueToday = (c, sub) => c.active && sub && (sub.days || []).includes(DAYS[now.getDay()]);
+
+const HEADER = 'Balaji Milk Delivery Partner';
+const MILK_TYPES = ['Cow milk', 'Buffalo milk', 'Toned milk', 'Full cream milk', 'Curd'];
+const BRANDS = ['Amul', 'Heritage', 'Vijaya', 'Jersey', 'Nandini', 'Mother Dairy'];
+const initials = p => (p?.shortName || (p?.name || 'A').split(/\s+/).map(w => w[0]).join('')).slice(0, 3).toUpperCase();
+const loginEmail = id => (id.includes('@') ? id : id.replace(/\D/g, '').slice(-10) + '@balaji.app').toLowerCase();
+const wordmark = () => h('span', { className: 'wordmark' }, 'Balaji Milk ', h('em', {}, 'Delivery'));
+const video = (src, loop = true) => h('video', { src, autoplay: true, muted: true, loop, playsInline: true });
+const topbar = (who, title, onProfile, sub) => h('header', { className: 'topbar' },
+  h('button', { type: 'button', className: 'profile', ariaLabel: 'My profile', onclick: onProfile }, who),
+  h('div', {}, h('small', {}, sub || now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })), h('strong', {}, title)));
+const banner = (title, text, action) => h('div', { className: 'banner' },
+  h('img', { src: 'rider.png', alt: '' }), h('div', {}, h('h2', {}, title), h('p', {}, text), action));
+const tel = n => String(n || '').replace(/[^\d+]/g, '');
+
+/* ---------- sound and alerts ---------- */
+let audio, wake;
+function unlockSound() {
+  try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
+}
+function tone(notes, type = 'square') {
+  if (!audio || audio.state !== 'running') return;
+  notes.forEach((freq, i) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * 0.22;
+    o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.2);
+  });
+}
+const alarm = () => { tone([880, 660, 880, 660, 880, 660]); navigator.vibrate?.([300, 100, 300, 100, 300]); };
+const chime = () => tone([523, 659, 784], 'sine');
+async function notify(body) {
+  if (window.Notification?.permission !== 'granted') return;
+  try { (await navigator.serviceWorker.ready).showNotification(HEADER, { body, icon: 'icon-192.png', tag: 'missed', renotify: true }); } catch {}
+}
+function dialog(title, ...kids) {
+  document.querySelector('.backdrop')?.remove();
+  const close = () => box.remove();
+  const box = h('div', { className: 'backdrop', onclick: e => e.target === box && close() },
+    h('div', { className: 'sheet', role: 'dialog', ariaLabel: title }, h('div', { className: 'row between' }, h('h2', {}, title), btn('Close', close)), ...clean(kids)));
+  document.body.append(box);
+  return close;
+}
+
+/* ---------- permissions ---------- */
+function permissionRows() {
+  const box = h('div', { className: 'perms' });
+  const draw = () => {
+    const row = (name, why, state, ask) => h('div', { className: 'card row between perm' },
+      h('div', {}, h('strong', {}, name), h('div', { className: 'mute' }, why)),
+      state === 'granted' ? h('span', { className: 'badge ok' }, 'Allowed') : state === 'unsupported' ? h('span', { className: 'badge' }, 'Not on this phone') : btn(state === 'denied' ? 'Blocked, retry' : 'Allow', ask, 'pri'));
+    const n = 'Notification' in window ? Notification.permission : 'unsupported';
+    box.replaceChildren(
+      row('Sound alerts', 'Alarm when a customer is missed', audio?.state === 'running' ? 'granted' : '', () => { unlockSound(); setTimeout(() => { chime(); draw(); }, 100); }),
+      row('Notifications', 'Missed delivery message', n, async () => { await Notification.requestPermission(); draw(); }),
+      row('Location', 'Distance to each customer', box.dataset.loc || '', () => navigator.geolocation.getCurrentPosition(() => { box.dataset.loc = 'granted'; draw(); }, () => { box.dataset.loc = 'denied'; draw(); })),
+      row('Keep screen on', 'Screen stays awake on your route', !('wakeLock' in navigator) ? 'unsupported' : wake && !wake.released ? 'granted' : '', async () => { try { wake = await navigator.wakeLock.request('screen'); } catch { toast('Could not keep the screen on.'); } draw(); }));
+  };
+  draw();
+  navigator.permissions?.query({ name: 'geolocation' }).then(p => { if (p.state !== 'prompt') { box.dataset.loc = p.state; draw(); } }).catch(() => {});
+  return box;
+}
 
 /* ---------- sign in ---------- */
 function loginScreen(message) {
   const msg = h('p', { className: 'msg', role: 'alert' }, message || '');
-  screen(true, h('form', { className: 'card', onsubmit: async e => {
-    e.preventDefault();
-    const f = e.target.elements, id = f.who.value.trim();
-    msg.textContent = 'Signing in…';
-    try { await signInWithEmailAndPassword(auth, id.includes('@') ? id : id + '@balaji.app', f.password.value); }
-    catch (err) { msg.textContent = explain(err); }
-  } },
-    h('h1', {}, 'Balaji Milk Delivery'),
-    field('Mobile number (admin: email)', 'who', { required: true, autocomplete: 'username' }),
-    field('Password', 'password', { type: 'password', required: true, autocomplete: 'current-password' }),
-    msg, h('button', { className: 'pri wide' }, 'Sign in')));
+  const password = h('input', { name: 'password', type: 'password', required: true, autocomplete: 'current-password', placeholder: 'Password', ariaLabel: 'Password' });
+  screen('login',
+    h('div', { className: 'login-art' }, h('div', { className: 'login-brand' }, wordmark(), h('p', {}, 'Delivery partner app')), video('rider-wave.mp4')),
+    h('form', { className: 'login-form', onsubmit: async e => {
+      e.preventDefault(); unlockSound();
+      msg.textContent = 'Signing in…';
+      try { await signInWithEmailAndPassword(auth, loginEmail(e.target.elements.who.value.trim()), password.value); }
+      catch (err) { msg.textContent = explain(err); }
+    } },
+      h('h1', {}, 'Welcome Back'),
+      h('input', { name: 'who', required: true, autocomplete: 'username', placeholder: 'Email or mobile number', ariaLabel: 'Email or mobile number' }),
+      password,
+      h('label', { className: 'check' }, h('input', { type: 'checkbox', onchange: e => password.type = e.target.checked ? 'text' : 'password' }), 'Show password'),
+      msg, h('button', { className: 'pri wide grad' }, 'Log In'),
+      h('p', { className: 'mute' }, 'Admin and delivery boy log in here. Your account decides which page opens.')));
 }
 
 onAuthStateChanged(auth, async user => {
   reset();
+  document.querySelector('.backdrop')?.remove();
   if (!user) return loginScreen();
-  screen(true, h('p', { className: 'msg' }, 'Loading your account…'));
+  screen('', h('div', { className: 'splash' }, video('rider-ride.mp4', false), h('h1', {}, wordmark()), h('p', { className: 'msg' }, 'Loading your account…')));
   // Each account may always read its own admins record, so a refusal there means the rules.
   let problem;
   try {
-    if ((await getDoc(doc(db, 'admins', user.uid))).exists()) return adminApp();
+    const record = await getDoc(doc(db, 'admins', user.uid));
+    if (record.exists()) return adminApp(record.data(), user);
   } catch (err) {
     problem = err.code === 'permission-denied'
       ? 'Firestore rules are not published. Paste firestore.rules into Firestore Database > Rules and click Publish.'
@@ -83,7 +150,7 @@ onAuthStateChanged(auth, async user => {
     } catch (err) { problem = err.code === 'permission-denied' ? noRecord : explain(err); }
   }
   {
-    screen(true, h('div', { className: 'card' },
+    screen('', h('div', { className: 'card' },
       h('h1', {}, 'No access yet'),
       h('p', {}, problem),
       h('p', { className: 'mute' }, 'Your User UID: ' + user.uid),
@@ -93,11 +160,28 @@ onAuthStateChanged(auth, async user => {
 
 /* ---------- delivery boy ---------- */
 function boyApp(me) {
-  const S = { customers: [], subs: {}, stops: {}, run: null, route: null, filter: 'all', profile: false, here: null, review: false };
+  const S = { customers: [], subs: {}, stops: {}, run: null, route: null, settings: {}, filter: 'all', here: null, open: false, warned: new Set(), lastTap: Date.now() };
   const runRef = doc(db, 'runs', today + '_' + me.routeId);
 
   const stopStatus = c => S.stops[c.id]?.status || 'pending';
-  const mark = (c, status, reason = '') => save(setDoc(doc(runRef, 'stops', c.id), { status, reason, updatedAt: serverTimestamp() }));
+  const due = () => S.customers.filter(c => dueToday(c, S.subs[c.id]));
+  const pending = () => due().filter(c => stopStatus(c) === 'pending');
+  const names = list => list.slice(0, 3).map(c => c.name).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
+  function warn(title, list) {
+    alarm(); notify(`${title} ${names(list)}`);
+    dialog('Check all customers', h('p', {}, h('strong', {}, title)),
+      list.map(c => h('div', { className: 'card alert' }, h('strong', {}, c.name), h('div', {}, c.address), S.stops[c.id]?.reason && h('div', {}, S.stops[c.id].reason))));
+  }
+  function mark(c, status, reason = '') {
+    unlockSound(); S.lastTap = Date.now();
+    save(setDoc(doc(runRef, 'stops', c.id), { status, reason, updatedAt: serverTimestamp() }));
+    if (status !== 'delivered') return;
+    const rest = pending().filter(x => x.id !== c.id);
+    const skipped = rest.filter(x => x.order < c.order && !S.warned.has(x.id));
+    if (skipped.length) { skipped.forEach(x => S.warned.add(x.id)); warn('You missed an earlier customer:', skipped); }
+    else if (!rest.length && due().every(x => x.id === c.id || stopStatus(x) === 'delivered')) { chime(); toast('All customers delivered. Well done!'); }
+    else tone([784], 'sine');
+  }
   const metres = c => {
     if (!S.here || !c.location) return null;
     const r = Math.PI / 180, a = S.here, b = c.location;
@@ -108,9 +192,33 @@ function boyApp(me) {
     navigator.geolocation?.getCurrentPosition(p => { S.here = p.coords; draw(); },
       () => toast('Location not available. Showing the saved stop order.'), { enableHighAccuracy: true, timeout: 15000 });
   }
-  function start() {
+  async function start() {
+    unlockSound(); S.open = true; S.lastTap = Date.now();
     if (!S.run) save(setDoc(runRef, { date: today, routeId: me.routeId, boyId: me.id, startedAt: serverTimestamp() }));
-    locate();
+    locate(); draw();
+    try { if (window.Notification?.permission === 'default') await Notification.requestPermission(); } catch {}
+    try { wake = await navigator.wakeLock?.request('screen'); } catch {}
+  }
+  function finish() {
+    unlockSound();
+    const missed = due().filter(c => stopStatus(c) !== 'delivered');
+    if (!missed.length) { chime(); toast('All customers delivered. Well done!'); return save(updateDoc(runRef, { finishedAt: serverTimestamp() })); }
+    warn(`${missed.length} not delivered. Did you check all customers?`, missed);
+    document.querySelector('.sheet').append(h('div', { className: 'row' },
+      btn('Keep delivering', () => document.querySelector('.backdrop').remove(), 'pri'),
+      btn('Finish anyway', () => { document.querySelector('.backdrop').remove(); save(updateDoc(runRef, { finishedAt: serverTimestamp() })); })));
+  }
+  function profile() {
+    const help = tel(S.settings.helpPhone);
+    dialog('My profile',
+      h('div', { className: 'card' }, h('h3', {}, me.name), h('div', {}, 'Login: ' + me.phone),
+        h('div', {}, 'Route: ' + (S.route?.name || me.routeId)),
+        h('div', {}, 'Salary: ₹' + Number(me.salary).toLocaleString('en-IN') + ' per month')),
+      h('div', { className: 'card' }, h('h3', {}, 'Help'), h('p', {}, S.settings.helpText || 'Contact your admin for help.'),
+        help && h('div', { className: 'row' }, h('a', { className: 'btn pri', href: 'tel:' + help }, 'Call admin'),
+          h('a', { className: 'btn', target: '_blank', rel: 'noopener', href: 'https://wa.me/' + (help.replace('+', '').length === 10 ? '91' : '') + help.replace('+', '') }, 'WhatsApp'))),
+      h('h3', {}, 'App permissions'), permissionRows(),
+      btn('Log out', () => signOut(auth), 'wide danger'));
   }
 
   function card(c) {
@@ -120,18 +228,19 @@ function boyApp(me) {
     const issue = h('select', { ariaLabel: 'Report an issue for ' + c.name, onchange: e => e.target.value && mark(c, 'issue', e.target.value) },
       h('option', { value: '' }, 'Report issue'), ['Door locked','Customer refused','Out of stock','Other'].map(t => h('option', {}, t)));
     return h('article', { className: 'card stop ' + s },
+      h('div', { className: 'mute' }, `Stop ${c.order}` + (c.addressType === 'flat' || c.building ? `, flat ${c.flat || ''}` : ', individual house')),
       h('h3', {}, c.name), h('div', {}, c.address),
-      h('div', {}, `${sub.quantity} × ${sub.packetMl} ml ${sub.brand}`),
+      h('div', { className: 'milk' }, `${sub.quantity} × ${sub.packetMl} ml ${sub.brand} ${sub.milkType || ''}`),
       d !== null && h('div', { className: 'mute' }, d < 1000 ? Math.round(d) + ' m away' : (d / 1000).toFixed(1) + ' km away'),
       c.mobile && h('div', {}, h('a', { href: 'tel:' + c.mobile }, c.mobile)),
       s !== 'pending' && h('strong', {}, s === 'delivered' ? 'Delivered' : 'Issue: ' + S.stops[c.id].reason),
       h('div', { className: 'row' },
-        s === 'pending' ? [btn('Mark delivered', () => mark(c, 'delivered'), 'pri'), nav, issue]
+        s === 'pending' ? [btn('Mark delivered', () => mark(c, 'delivered'), 'pri wide'), nav, issue]
                         : [btn('Undo', () => mark(c, 'pending')), nav]));
   }
 
   function draw() {
-    const list = S.customers.filter(c => dueToday(c, S.subs[c.id])).sort((a, b) => (metres(a) ?? a.order) - (metres(b) ?? b.order));
+    const list = due().sort((a, b) => a.order - b.order);
     const n = { pending: 0, delivered: 0, issue: 0 }; list.forEach(c => n[stopStatus(c)]++);
     const total = list.length, left = n.pending + n.issue, started = !!S.run, finished = !!S.run?.finishedAt;
     const state = !total ? 'No stops today' : !left ? 'Completed' : finished ? 'Finished with missed' : started ? 'In progress' : 'Not started';
@@ -146,34 +255,38 @@ function boyApp(me) {
     if (houses.length) groups.set('Individual houses', houses);
     const missed = list.filter(c => stopStatus(c) !== 'delivered');
 
-    screen(true,
-      h('div', { className: 'row between' },
-        h('div', {}, h('h1', {}, 'Balaji Milk Delivery'), h('div', { className: 'mute' }, (S.route?.name || me.routeId) + ', ' + now.toDateString())),
-        btn(me.shortName || me.name[0], () => { S.profile = !S.profile; draw(); }, 'avatar')),
-      !!S.profile && h('div', { className: 'card' }, h('h3', {}, me.name), h('div', {}, 'Mobile: ' + me.phone),
-        h('div', {}, 'Route: ' + (S.route?.name || me.routeId)), h('div', {}, 'Salary: ₹' + Number(me.salary).toLocaleString('en-IN')),
-        h('div', { className: 'mute' }, 'Help: coming later'), btn('Sign out', () => signOut(auth))),
-      h('div', { className: 'card' },
-        h('div', { className: 'row between' }, h('h3', {}, 'Today’s route progress'), h('strong', {}, state)),
-        h('div', {}, h('span', { className: 'big' }, `${n.delivered} / ${total}`), ' delivered'),
-        h('div', { className: 'bar' }, bar(n.delivered, '--ok'), bar(n.issue, '--bad')),
-        h('div', { className: 'counts' }, counts),
-        h('p', {}, h('strong', {}, !total ? 'No customers are due today.' : left ? `${left} ${left > 1 ? 'customers still need' : 'customer still needs'} delivery` : 'Every customer has received milk.'))),
-      late && h('div', { className: 'card alert' }, `It is past the ${S.route.cutoffTime} cut-off and ${n.pending} stops are pending.`),
-      (finished || S.review) && missed.length > 0 && h('div', { className: 'card alert' }, h('h3', {}, 'Missed delivery alert'),
-        missed.map(c => h('div', {}, `${c.name}, ${c.address}${S.stops[c.id]?.reason ? ' (' + S.stops[c.id].reason + ')' : ''}`)),
-        !finished && h('div', { className: 'row' },
-          btn('Close route anyway', () => { S.review = false; save(updateDoc(runRef, { finishedAt: serverTimestamp() })); }, 'pri'),
-          btn('Keep delivering', () => { S.review = false; draw(); }))),
-      total > 0 && !started && btn('Start route', start, 'pri wide'),
-      started && !S.here && btn('Sort by nearest', locate, 'wide'),
-      started && [...groups].map(([name, cs]) => [h('h2', {}, name), cs.map(card)]),
-      started && !finished && total > 0 && btn('Finish route', () => {
-        if (missed.length) { S.review = true; draw(); window.scrollTo(0, 0); }
-        else save(updateDoc(runRef, { finishedAt: serverTimestamp() }));
-      }, 'wide'));
+    const riding = S.open && started;
+    screen('boy',
+      topbar(initials(me), HEADER, profile),
+      h('div', { className: 'page' },
+        !riding && banner(`Hello ${me.name.split(' ')[0]}`, !total ? 'No customers are due today.' : `${S.route?.name || me.routeId}: ${total} customers today`,
+          total > 0 && btn(started ? 'Continue route' : 'Start route', start, 'cta')),
+        h('div', { className: 'card' },
+          h('div', { className: 'row between' }, h('h3', {}, (S.route?.name || me.routeId) + ' today'), h('span', { className: 'badge ok' }, state)),
+          h('div', {}, h('span', { className: 'big' }, `${n.delivered} / ${total}`), ' delivered'),
+          h('div', { className: 'bar' }, bar(n.delivered, '--ok'), bar(n.issue, '--bad')),
+          h('div', { className: 'counts' }, counts),
+          h('p', {}, h('strong', {}, !total ? '' : left ? `${left} ${left > 1 ? 'customers still need' : 'customer still needs'} delivery` : 'Every customer has received milk.'))),
+        late && h('div', { className: 'card alert' }, `It is past the ${S.route.cutoffTime} cut-off and ${n.pending} stops are pending.`),
+        finished && missed.length > 0 && h('div', { className: 'card alert' }, h('h3', {}, 'Missed delivery alert'),
+          missed.map(c => h('div', {}, `${c.name}, ${c.address}${S.stops[c.id]?.reason ? ' (' + S.stops[c.id].reason + ')' : ''}`))),
+        riding && !S.here && btn('Show distances', locate, 'wide'),
+        riding && [...groups].map(([name, cs]) => [h('h2', {}, name), cs.map(card)]),
+        riding && !finished && total > 0 && btn('Finish route', finish, 'pri wide grad')));
   }
 
+  // While the app is open: remind after 5 quiet minutes, and once when the cut-off time passes.
+  let cutoffWarned = false;
+  timers.push(setInterval(() => {
+    if (!S.run || S.run.finishedAt) return;
+    const rest = pending(); if (!rest.length) return;
+    const passed = S.route?.cutoffTime && new Date().toTimeString().slice(0, 5) > S.route.cutoffTime;
+    if (passed && !cutoffWarned) { cutoffWarned = true; S.lastTap = Date.now(); warn(`Cut-off time passed. ${rest.length} still pending:`, rest); }
+    else if (Date.now() - S.lastTap > 5 * 60000) { S.lastTap = Date.now(); warn(`Reminder: ${rest.length} customers not yet delivered:`, rest); }
+  }, 20000));
+
+  // Help details are optional, so a refusal (old rules) is ignored.
+  unsubs.push(onSnapshot(doc(db, 'settings', 'app'), x => { S.settings = x.data() || {}; }, () => {}));
   const mine = name => query(collection(db, name), where('routeId', '==', me.routeId));
   listen(doc(db, 'routes', me.routeId), s => { S.route = s.data(); draw(); });
   listen(mine('customers'), s => { S.customers = rows(s); draw(); });
@@ -183,8 +296,8 @@ function boyApp(me) {
 }
 
 /* ---------- admin ---------- */
-function adminApp() {
-  const S = { tab: 'today', routes: [], boys: [], customers: [], subs: {}, stops: {}, editC: null, editB: null };
+function adminApp(admin, user) {
+  const S = { tab: 'today', routes: [], boys: [], customers: [], subs: {}, stops: {}, editC: null, editB: null, routeFor: '', settings: {} };
   const body = h('div');
   const tabs = h('div', { className: 'row' });
   const routeName = id => S.routes.find(r => r.id === id)?.name || id;
@@ -200,43 +313,59 @@ function adminApp() {
   const data = form => Object.fromEntries([...new FormData(form)].map(([k, v]) => [k, String(v).trim()]));
 
   function todayView() {
-    return h('div', { className: 'grid' }, S.routes.map(r => {
+    const all = S.customers.filter(c => dueToday(c, S.subs[c.id]));
+    const delivered = all.filter(c => S.stops[c.routeId]?.[c.id]?.status === 'delivered').length;
+    return h('div', {}, banner('Today', `${delivered} of ${all.length} customers delivered`, btn('Assign routes', () => go('routes'), 'cta')),
+      h('div', { className: 'grid' }, S.routes.map(r => {
       const list = S.customers.filter(c => c.routeId === r.id && dueToday(c, S.subs[c.id]));
       const st = c => S.stops[r.id]?.[c.id]?.status || 'pending';
       const done = list.filter(c => st(c) === 'delivered').length, issues = list.filter(c => st(c) === 'issue').length;
       return h('div', { className: 'card' }, h('h3', {}, r.name || r.id),
+        h('div', { className: 'mute' }, S.boys.filter(b => b.routeId === r.id && b.active).map(b => b.name).join(', ') || 'No delivery boy assigned'),
         h('div', {}, h('span', { className: 'big' }, `${done} / ${list.length}`), ' delivered'),
         h('div', { className: 'mute' }, `${list.length - done - issues} pending, ${issues} with issues`),
         list.filter(c => st(c) !== 'delivered').map(c => h('div', {}, `${c.name}: ${st(c) === 'issue' ? S.stops[r.id][c.id].reason : 'pending'}`)));
-    }), !S.routes.length && h('p', {}, 'Add a route first.'));
+    }), !S.routes.length && h('p', {}, 'Add a route first.')));
   }
 
   function customerView() {
     const c = S.editC, sub = c ? S.subs[c.id] || {} : {};
+    const type = c?.addressType || (c && !c.building ? 'house' : 'flat');
+    const flatFields = h('div', { className: 'two' }, field('Flat number', 'flat', { value: c?.flat || '' }), field('Apartment name', 'building', { value: c?.building || '' }));
+    const houseFields = field('House name or number', 'house', { value: c?.house || '' });
+    const showType = t => { flatFields.hidden = t !== 'flat'; houseFields.hidden = t !== 'house'; };
+    showType(type);
     const form = h('form', { className: 'card', onsubmit: e => {
       e.preventDefault();
       const d = data(e.target), parts = d.location.split(',').map(x => x.trim()), [lat, lng] = parts.map(Number);
-      if (parts.length !== 2 || parts.includes('') || !(Math.abs(lat) <= 90) || !(Math.abs(lng) <= 180)) return toast('Enter the location as latitude, longitude.');
+      if (d.location && (parts.length !== 2 || parts.includes('') || !(Math.abs(lat) <= 90) || !(Math.abs(lng) <= 180))) return toast('Enter the location as latitude, longitude, or leave it empty.');
+      const flat = d.addressType === 'flat';
+      if (flat && (!d.flat || !d.building)) return toast('Enter the flat number and apartment name.');
+      if (!flat && !d.house) return toast('Enter the house name or number.');
+      const address = [flat ? `Flat ${d.flat}, ${d.building}` : d.house, d.street].filter(Boolean).join(', ');
       const days = DAYS.filter(x => e.target.elements['day' + x].checked);
       if (!days.length) return toast('Choose at least one delivery day.');
       const ref = c ? doc(db, 'customers', c.id) : doc(collection(db, 'customers'));
       const batch = writeBatch(db);
-      batch.set(ref, { name: d.name, mobile: d.mobile, address: d.address, building: d.building, location: new GeoPoint(lat, lng), routeId: d.routeId, order: Number(d.order), active: c ? c.active : true });
-      batch.set(doc(db, 'subscriptions', ref.id), { customerId: ref.id, routeId: d.routeId, brand: d.brand, packetMl: Number(d.packetMl), quantity: Number(d.quantity), days });
-      save(batch.commit()); S.editC = null; document.activeElement.blur(); toast('Customer saved.'); draw();
+      batch.set(ref, { name: d.name, mobile: d.mobile, address, addressType: d.addressType, flat: flat ? d.flat : '', building: flat ? d.building : '', house: flat ? '' : d.house, street: d.street, location: d.location ? new GeoPoint(lat, lng) : null, routeId: d.routeId, order: Number(d.order), active: c ? c.active : true });
+      batch.set(doc(db, 'subscriptions', ref.id), { customerId: ref.id, routeId: d.routeId, brand: d.brand, milkType: d.milkType, packetMl: Number(d.packetMl), quantity: Number(d.quantity), days });
+      save(batch.commit()); S.routeFor = d.routeId; S.editC = null; document.activeElement.blur(); toast('Customer saved.'); draw();
     } },
       h('h3', {}, c ? 'Edit customer' : 'Add customer'),
       field('Name', 'name', { required: true, value: c?.name || '' }),
       field('Mobile (optional)', 'mobile', { inputMode: 'numeric', pattern: '[0-9]{10}', value: c?.mobile || '' }),
-      field('Address', 'address', { required: true, value: c?.address || '' }),
-      field('Apartment name (empty for a house)', 'building', { value: c?.building || '' }),
-      field('Location: latitude, longitude', 'location', { required: true, placeholder: '17.385044, 78.486671', value: c?.location ? `${c.location.latitude}, ${c.location.longitude}` : '' }),
+      h('label', {}, 'Home type', h('select', { name: 'addressType', onchange: e => showType(e.target.value) },
+        h('option', { value: 'flat', selected: type === 'flat' }, 'Flat in an apartment'), h('option', { value: 'house', selected: type === 'house' }, 'Individual house'))),
+      flatFields, houseFields,
+      field('Street / area', 'street', { value: c?.street ?? (c && !c.addressType ? c.address : '') }),
+      field('Location: latitude, longitude (optional)', 'location', { placeholder: '17.385044, 78.486671', value: c?.location ? `${c.location.latitude}, ${c.location.longitude}` : '' }),
       btn('Use this device’s location', () => navigator.geolocation.getCurrentPosition(
         p => form.elements.location.value = `${p.coords.latitude.toFixed(6)}, ${p.coords.longitude.toFixed(6)}`,
         () => toast('Could not get the location.'), { enableHighAccuracy: true })),
-      routeSelect(c?.routeId),
+      routeSelect(c?.routeId || S.routeFor),
       field('Stop number', 'order', { type: 'number', min: 1, required: true, value: c?.order || S.customers.length + 1 }),
-      field('Milk brand', 'brand', { required: true, value: sub.brand || '' }),
+      h('label', {}, 'Milk type', h('select', { name: 'milkType' }, MILK_TYPES.map(t => h('option', { value: t, selected: t === (sub.milkType || MILK_TYPES[0]) }, t)))),
+      field('Milk brand', 'brand', { required: true, value: sub.brand || '', placeholder: BRANDS.join(', ') }),
       field('Packet size (ml)', 'packetMl', { type: 'number', min: 100, required: true, value: sub.packetMl || 500 }),
       field('Packets per delivery', 'quantity', { type: 'number', min: 1, required: true, value: sub.quantity || 1 }),
       h('div', { className: 'days' }, DAYS.map(x => h('label', {}, h('input', { type: 'checkbox', name: 'day' + x, checked: (sub.days || DAYS).includes(x) }), x))),
@@ -245,7 +374,7 @@ function adminApp() {
     const list = [...S.customers].sort((a, b) => a.routeId.localeCompare(b.routeId) || a.order - b.order).map(x => {
       const s = S.subs[x.id] || {};
       return h('div', { className: 'card' }, h('h3', {}, x.name + (x.active ? '' : ' (stopped)')), h('div', {}, x.address),
-        h('div', { className: 'mute' }, `${routeName(x.routeId)}, stop ${x.order}: ${s.quantity || 0} × ${s.packetMl || ''} ml ${s.brand || ''}`),
+        h('div', { className: 'mute' }, `${routeName(x.routeId)}, stop ${x.order}: ${s.quantity || 0} × ${s.packetMl || ''} ml ${s.brand || ''} ${s.milkType || ''}`),
         h('div', { className: 'row' },
           btn('Edit', () => { S.editC = x; draw(); window.scrollTo(0, 0); }),
           btn(x.active ? 'Stop delivery' : 'Restart', () => save(updateDoc(doc(db, 'customers', x.id), { active: !x.active }))),
@@ -259,6 +388,7 @@ function adminApp() {
     const form = h('form', { className: 'card', onsubmit: async e => {
       e.preventDefault();
       const d = data(e.target), button = e.target.querySelector('.pri');
+      if (!b && !d.phone.includes('@') && !/^[0-9]{10}$/.test(d.phone)) return toast('Enter a 10-digit mobile number or an email.');
       if (!b && !d.uid && d.password.length < 8) return toast('Give a password of at least 8 characters, or an existing UID.');
       button.disabled = true;
       try {
@@ -266,7 +396,7 @@ function adminApp() {
         if (!uid) {
           // A second app instance creates the login without signing the admin out.
           const temp = initializeApp(config, 'create-' + Date.now());
-          try { uid = (await createUserWithEmailAndPassword(getAuth(temp), d.phone + '@balaji.app', d.password)).user.uid; await signOut(getAuth(temp)); }
+          try { uid = (await createUserWithEmailAndPassword(getAuth(temp), loginEmail(d.phone), d.password)).user.uid; await signOut(getAuth(temp)); }
           finally { await deleteApp(temp); }
         }
         save(setDoc(doc(db, 'deliveryBoys', uid), { name: d.name, shortName: d.shortName, phone: b?.phone || d.phone, routeId: d.routeId, salary: Number(d.salary), active: b ? b.active : true }));
@@ -275,8 +405,8 @@ function adminApp() {
     } },
       h('h3', {}, b ? 'Edit delivery boy' : 'Add delivery boy'),
       field('Full name', 'name', { required: true, value: b?.name || '' }),
-      field('Short name', 'shortName', { required: true, maxLength: 3, value: b?.shortName || '' }),
-      field('Mobile number', 'phone', { required: true, pattern: '[0-9]{10}', inputMode: 'numeric', value: b?.phone || '', disabled: !!b }),
+      field('Initials shown on top (like KH)', 'shortName', { required: true, maxLength: 3, value: b?.shortName || '' }),
+      field('Login: mobile number or email', 'phone', { required: true, value: b?.phone || '', disabled: !!b }),
       !b && field('New password', 'password', { type: 'password', autocomplete: 'new-password' }),
       !b && field('Or existing User UID (optional)', 'uid'),
       routeSelect(b?.routeId),
@@ -304,17 +434,46 @@ function adminApp() {
       field('Name', 'name', { required: true, placeholder: 'Route A' }),
       field('Cut-off time', 'cutoffTime', { type: 'time', required: true }),
       h('button', { className: 'pri wide' }, 'Save route'));
-    return h('div', { className: 'split' }, form, h('div', {}, S.routes.map(r => h('div', { className: 'card' }, h('h3', {}, r.name || r.id), h('div', { className: 'mute' }, `ID ${r.id}, cut-off ${r.cutoffTime || 'not set'}`)))));
+    const assign = (r, id) => {
+      const boy = S.boys.find(x => x.id === id); if (!boy) return;
+      save(updateDoc(doc(db, 'deliveryBoys', id), { routeId: r.id }));
+      document.activeElement.blur(); toast(`${boy.name} now delivers ${r.name || r.id}.`);
+    };
+    return h('div', { className: 'split' }, form, h('div', {}, S.routes.map(r => {
+      const list = S.customers.filter(c => c.routeId === r.id).sort((a, b) => a.order - b.order);
+      const here = S.boys.filter(b => b.routeId === r.id && b.active);
+      return h('div', { className: 'card' }, h('h3', {}, r.name || r.id), h('div', { className: 'mute' }, `ID ${r.id}, cut-off ${r.cutoffTime || 'not set'}`),
+        h('div', {}, 'Delivery boy: ', h('strong', {}, here.map(b => b.name).join(', ') || 'not assigned')),
+        h('select', { ariaLabel: 'Assign a delivery boy to ' + (r.name || r.id), onchange: e => assign(r, e.target.value) },
+          h('option', { value: '' }, 'Assign delivery boy…'), S.boys.filter(b => b.active && b.routeId !== r.id).map(b => h('option', { value: b.id }, `${b.name} (now ${routeName(b.routeId)})`))),
+        list.map(c => { const x = S.subs[c.id] || {}; return h('div', { className: 'line' }, `${c.order}. ${c.name}, ${c.address}: ${x.quantity || 0} × ${x.packetMl || ''} ml ${x.milkType || x.brand || ''}`); }),
+        btn('+ Add customer to this route', () => { S.routeFor = r.id; S.editC = null; go('customers'); }, 'wide'));
+    })));
   }
 
-  const views = { today: ['Today', todayView], customers: ['Customers', customerView], boys: ['Delivery boys', boyView], routes: ['Routes', routeView] };
+  function settingsView() {
+    const x = S.settings;
+    return h('div', { className: 'split' }, h('form', { className: 'card', onsubmit: e => {
+      e.preventDefault();
+      save(setDoc(doc(db, 'settings', 'app'), data(e.target))); document.activeElement.blur(); toast('Help details saved.');
+    } }, h('h3', {}, 'Help shown to delivery boys'),
+      field('Help phone number', 'helpPhone', { value: x.helpPhone || '', inputMode: 'tel' }),
+      field('Help message', 'helpText', { value: x.helpText || '', maxLength: 200 }),
+      h('button', { className: 'pri wide' }, 'Save')),
+      h('div', {}, h('div', { className: 'card' }, h('h3', {}, admin.name || 'Admin'), h('div', { className: 'mute' }, user.email), btn('Log out', () => signOut(auth), 'danger'))));
+  }
+
+  const views = { today: ['Home', todayView], routes: ['Routes', routeView], customers: ['Customers', customerView], boys: ['Delivery boys', boyView], settings: ['Settings', settingsView] };
+  function go(k) { S.tab = k; draw(); window.scrollTo(0, 0); }
   function draw() {
     stale = false;
-    tabs.replaceChildren(...Object.entries(views).map(([k, [label]]) => btn(label, () => { S.tab = k; S.editC = S.editB = null; draw(); }, S.tab === k ? 'pri' : '')));
+    tabs.replaceChildren(...Object.entries(views).map(([k, [label]]) => btn(label, () => { S.editC = S.editB = null; S.routeFor = ''; go(k); }, S.tab === k ? 'on' : '')));
     body.replaceChildren(views[S.tab][1]());
   }
-  screen(false, h('div', { className: 'row between' }, h('h1', {}, 'Balaji Milk admin'), btn('Sign out', () => signOut(auth))), tabs, h('br'), body);
+  tabs.className = 'tabs';
+  screen('admin', topbar(initials(admin), HEADER, () => go('settings'), 'Admin'), h('div', { className: 'page' }, body), tabs);
   draw();
+  unsubs.push(onSnapshot(doc(db, 'settings', 'app'), x => { S.settings = x.data() || {}; refresh(); }, () => {}));
   listen(collection(db, 'routes'), s => {
     S.routes = rows(s);
     S.routes.filter(r => !watched.has(r.id)).forEach(r => {

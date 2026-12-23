@@ -2,15 +2,15 @@
 
 One web app for phones and computers. Installable ("Add to Home screen").
 
-- Delivery boy signs in with mobile number + password: route, progress tracker, navigation, missed delivery alert.
-- Admin signs in with email + password: today's progress, customers, delivery boys, routes.
+- Delivery boy signs in with mobile number or email + password: start route, mark delivered, sound alarm for missed customers, profile with route, salary and help.
+- Admin: today's progress, routes and assignment, customers (flat or house, milk type, quantity), delivery boys, help details.
 
 Data is in Firebase project `bd-deliverypartner`.
 
 ## Setup
 1. Firebase Authentication: enable Email/Password.
 2. Publish `firestore.rules` in Firestore Database > Rules.
-3. For an admin, add Firestore document `admins/<User UID>` with a `name` field.
+3. For an admin, add Firestore document `admins/<User UID>` with a `name` field. An admin can sign in with email, or with a mobile number if the Authentication user is `<10 digits>@balaji.app`.
 
 ## Host
 No build step. The site is the `public` folder.
@@ -19,4 +19,5 @@ No build step. The site is the `public` folder.
 - Vercel: import the repository, preset "Other", output directory `public`. Vercel's free Hobby plan is for non-commercial use only.
 
 ## Limits
-- The cut-off reminder shows only while the app is open. There are no push notifications.
+- Missed-delivery alarms and reminders work only while the app is open. There are no push notifications.
+- Each delivery boy has one route at a time.

@@ -18,6 +18,11 @@ service cloud.firestore {
         runId.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_' + myRoute());
     }
 
+    // Help details the admin edits for delivery boys.
+    match /settings/{id} {
+      allow read: if isBoy() || isAdmin();
+      allow write: if isAdmin();
+    }
     match /admins/{id} {
       allow get: if signedIn() && request.auth.uid == id;
     }

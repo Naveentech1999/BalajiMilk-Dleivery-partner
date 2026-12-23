@@ -4,10 +4,12 @@ import { initializeFirestore, persistentLocalCache, collection, doc, getDoc, set
 
 // Web config is public by design. Access is controlled by firestore.rules.
 const config = {
-  apiKey: "AIzaSyBxwoFmtcXLsjBLGstRRXCqiX1SNK3SVZs",
-  authDomain: "bd-deliverypartner.firebaseapp.com",
-  projectId: "bd-deliverypartner",
-  appId: "1:621000106709:web:f465f77433b2ee1ba8785c"
+  apiKey: "AIzaSyCidTfmfERZOPUWos59CxlR8luHSO1l4TY",
+  authDomain: "balajimilk-deliverypartner.firebaseapp.com",
+  projectId: "balajimilk-deliverypartner",
+  storageBucket: "balajimilk-deliverypartner.firebasestorage.app",
+  messagingSenderId: "436334471084",
+  appId: "1:436334471084:web:de54c2622a69672d7b3c09"
 };
 const app = initializeApp(config), auth = getAuth(app);
 const db = initializeFirestore(app, { localCache: persistentLocalCache() });

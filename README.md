@@ -5,7 +5,7 @@ One web app for phones and computers. Installable ("Add to Home screen").
 - Delivery boy signs in with mobile number or email + password: start route, mark delivered, sound alarm for missed customers, profile with route, salary and help.
 - Admin: today's progress, routes and assignment, customers (flat or house, milk type, quantity), delivery boys, help details.
 
-Data is in Firebase project `bd-deliverypartner`.
+Data is in Firebase project `balajimilk-deliverypartner`.
 
 ## Setup
 1. Firebase Authentication: enable Email/Password.
@@ -15,7 +15,7 @@ Data is in Firebase project `bd-deliverypartner`.
 ## Host
 No build step. The site is the `public` folder.
 
-- Firebase Hosting: `firebase deploy --only hosting --project bd-deliverypartner`
+- Firebase Hosting: `firebase deploy --only hosting --project balajimilk-deliverypartner`
 - Vercel: import the repository, preset "Other", output directory `public`. Vercel's free Hobby plan is for non-commercial use only.
 
 ## Limits

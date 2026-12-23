@@ -141,7 +141,9 @@ function permissionRows() {
 }
 
 /* ---------- push notifications ---------- */
-let pushKey = '', pushUser = null;
+// Public half of the Firebase web push key pair; Settings can override it.
+const WEB_PUSH_KEY = 'BBugvMN4g75W4lVNzevAw54VI4lcqKRzlMbyQZ46p9OswkmN9mL6fID11zv0iGFos6sKoNsQ3FyJcCb-QOtjMGs';
+let pushKey = WEB_PUSH_KEY, pushUser = null;
 // Saves this phone's push address so the reminder service can reach it when the app is closed.
 async function registerPush() {
   if (!pushKey || !pushUser || window.Notification?.permission !== 'granted') return;
@@ -373,7 +375,7 @@ function boyApp(me) {
 
   // Help details are optional, so a refusal (old rules) is ignored.
   pushUser = me.id;
-  unsubs.push(onSnapshot(doc(db, 'settings', 'app'), x => { S.settings = x.data() || {}; pushKey = S.settings.vapidKey || ''; registerPush(); draw(); }, () => {}));
+  unsubs.push(onSnapshot(doc(db, 'settings', 'app'), x => { S.settings = x.data() || {}; pushKey = S.settings.vapidKey || WEB_PUSH_KEY; registerPush(); draw(); }, () => {}));
   const mine = name => query(collection(db, name), where('routeId', '==', me.routeId));
   listen(doc(db, 'routes', me.routeId), s => { S.route = s.data(); draw(); });
   listen(mine('customers'), s => { S.customers = rows(s); draw(); });
@@ -549,7 +551,7 @@ function adminApp(admin, user) {
       field('Help message', 'helpText', { value: x.helpText || '', maxLength: 200 }),
       h('h3', {}, 'Reminders'),
       field('Remind to start the route at', 'startTime', { type: 'time', required: true, value: x.startTime || '06:30' }),
-      field('Web push key (from Firebase Cloud Messaging)', 'vapidKey', { value: x.vapidKey || '', autocomplete: 'off' }),
+      field('Web push key (from Firebase Cloud Messaging)', 'vapidKey', { value: x.vapidKey || WEB_PUSH_KEY, autocomplete: 'off' }),
       h('button', { className: 'pri wide' }, 'Save')),
       h('div', {}, h('div', { className: 'card' }, h('h3', {}, admin.name || 'Admin'), h('div', { className: 'mute' }, user.email), btn('Log out', () => signOut(auth), 'danger'))));
   }

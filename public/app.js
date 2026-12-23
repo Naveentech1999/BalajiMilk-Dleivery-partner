@@ -55,6 +55,14 @@ const dueToday = (c, sub) => c.active && sub && (sub.days || []).includes(DAYS[n
 
 const HEADER = 'Balaji Milk Delivery Partner';
 const MILK_TYPES = ['TM', 'CM', 'SM', 'WM', 'A2', 'Gold'];
+// Today's litres for each milk type, one box each.
+function litreBoxes(subs) {
+  const ml = Object.fromEntries(MILK_TYPES.map(t => [t, 0]));
+  subs.forEach(s => { const t = s.milkType || 'Other'; ml[t] = (ml[t] || 0) + s.quantity * s.packetMl; });
+  const litres = v => (v / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' L';
+  return h('div', { className: 'card' }, h('div', { className: 'row between' }, h('h3', {}, 'Milk for today'), h('strong', {}, litres(Object.values(ml).reduce((a, b) => a + b, 0)))),
+    h('div', { className: 'litres' }, Object.entries(ml).map(([t, v]) => h('div', { className: v ? 'on' : '' }, h('span', {}, t), h('b', {}, litres(v))))));
+}
 const BRANDS = ['Amul', 'Heritage', 'Vijaya', 'Jersey', 'Nandini', 'Mother Dairy'];
 const initials = p => (p?.shortName || (p?.name || 'A').split(/\s+/).map(w => w[0]).join('')).slice(0, 3).toUpperCase();
 const loginEmail = id => (id.includes('@') ? id : id.replace(/\D/g, '').slice(-10) + '@balaji.app').toLowerCase();
@@ -361,6 +369,7 @@ function boyApp(me) {
       h('div', { className: 'page' },
         !riding && banner(`Hello ${me.name.split(' ')[0]}`, !total ? 'No customers are due today.' : `${S.route?.name || me.routeId}: ${total} customers today`,
           total > 0 && btn(started ? 'Continue route' : 'Start route', start, 'cta')),
+        litreBoxes(list.map(c => S.subs[c.id])),
         h('div', { className: 'card' },
           h('div', { className: 'date' }, fullDate()),
           h('div', { className: 'row between' }, h('h3', {}, (S.route?.name || me.routeId) + ' today'), h('span', { className: 'badge ok' }, state)),
@@ -443,6 +452,7 @@ function adminApp(admin, user) {
     const all = S.customers.filter(c => dueToday(c, S.subs[c.id]));
     const delivered = all.filter(c => S.stops[c.routeId]?.[c.id]?.status === 'delivered').length;
     return h('div', {}, banner(fullDate(), `${delivered} of ${all.length} customers delivered`, btn('Assign routes', () => go('routes'), 'cta')),
+      litreBoxes(all.map(c => S.subs[c.id])),
       h('div', { className: 'grid' }, S.routes.map(r => {
       const list = S.customers.filter(c => c.routeId === r.id && dueToday(c, S.subs[c.id]));
       const st = c => S.stops[r.id]?.[c.id]?.status || 'pending';

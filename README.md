@@ -19,11 +19,5 @@ No build step. The site is the `public` folder.
 - Vercel: import the repository, preset "Other", output directory `public`. Vercel's free Hobby plan is for non-commercial use only.
 
 ## Limits
-- In-app alarms work while the app is open. When it is closed, push reminders use the phone's own notification sound.
+- Alarms are sounds inside the app, so they ring only while the app is open. There are no phone notifications.
 - Each delivery boy has one route at a time.
-
-## Push reminders
-1. Firebase > Project settings > Cloud Messaging > Web Push certificates: generate a key pair and paste the public key in the app (Settings > Web push key).
-2. Firebase > Project settings > Service accounts: generate a private key. Put the whole file in the Vercel variable `FIREBASE_SERVICE_ACCOUNT` (never commit it).
-3. Add the Vercel variable `CRON_SECRET` (a long random text) and redeploy.
-4. On cron-job.org, call `https://<your-site>/api/remind` every 5 minutes with the header `Authorization: Bearer <CRON_SECRET>`.

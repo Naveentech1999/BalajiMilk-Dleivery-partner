@@ -1,7 +1,6 @@
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, collection, doc, getDoc, setDoc, updateDoc, onSnapshot, query, where, writeBatch, serverTimestamp, GeoPoint, deleteDoc } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
-import { getMessaging, getToken } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-messaging.js";
+import { initializeFirestore, persistentLocalCache, collection, doc, getDoc, setDoc, updateDoc, onSnapshot, query, where, writeBatch, serverTimestamp, GeoPoint } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 
 // Web config is public by design. Access is controlled by firestore.rules.
 const config = {
@@ -142,10 +141,6 @@ function ding() {
     o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 1);
   }));
 }
-async function notify(body) {
-  if (window.Notification?.permission !== 'granted') return;
-  try { (await navigator.serviceWorker.ready).showNotification(HEADER, { body, icon: 'icon-192.png', tag: 'missed', renotify: true }); } catch {}
-}
 function dialog(title, ...kids) {
   document.querySelector('.backdrop')?.remove();
   const close = () => box.remove();
@@ -199,10 +194,8 @@ function permissionRows() {
     const row = (name, why, state, ask) => h('div', { className: 'card row between perm' },
       h('div', {}, h('strong', {}, name), h('div', { className: 'mute' }, why)),
       state === 'granted' ? h('span', { className: 'badge ok' }, 'Allowed') : state === 'unsupported' ? h('span', { className: 'badge' }, 'Not on this phone') : btn(state === 'denied' ? 'Blocked, retry' : 'Allow', ask, 'pri'));
-    const n = 'Notification' in window ? Notification.permission : 'unsupported';
     box.replaceChildren(
       row('Sound alerts', 'Alarm when a customer is missed', audio?.state === 'running' ? 'granted' : '', () => { unlockSound(); setTimeout(() => { chime(); draw(); }, 100); }),
-      row('Notifications', 'Missed delivery message', n, async () => { await Notification.requestPermission(); draw(); registerPush(); }),
       row('Location', 'Distance to each customer', box.dataset.loc || '', () => navigator.geolocation.getCurrentPosition(() => { box.dataset.loc = 'granted'; draw(); }, () => { box.dataset.loc = 'denied'; draw(); })));
   };
   draw();
@@ -210,30 +203,6 @@ function permissionRows() {
   return box;
 }
 
-/* ---------- push notifications ---------- */
-// Public half of the Firebase web push key pair; Settings can override it.
-const WEB_PUSH_KEY = 'BBugvMN4g75W4lVNzevAw54VI4lcqKRzlMbyQZ46p9OswkmN9mL6fID11zv0iGFos6sKoNsQ3FyJcCb-QOtjMGs';
-let pushKey = WEB_PUSH_KEY, pushUser = null;
-// Saves this phone's push address so the reminder service can reach it when the app is closed.
-async function registerPush() {
-  if (!pushKey || !pushUser || window.Notification?.permission !== 'granted') return;
-  try {
-    const token = await getToken(getMessaging(app), { vapidKey: pushKey, serviceWorkerRegistration: await navigator.serviceWorker.ready });
-    if (token) await setDoc(doc(db, 'pushTokens', pushUser), { token, updatedAt: serverTimestamp() });
-  } catch (err) {
-    console.error(err);
-    toast(err.code === 'permission-denied'
-      ? 'Notifications are off: ask your admin to publish the new Firestore rules.'
-      : `Could not switch on phone notifications (${err.code || err.name}: ${String(err.message).slice(0, 120)}).`);
-  }
-}
-// A reminder that arrives while the app is open also plays the alarm.
-navigator.serviceWorker?.addEventListener('message', e => {
-  const { reminder, kind } = e.data || {};
-  if (!reminder) return;
-  if (['early', 'late', 'check720', 'check730'].includes(kind)) { if (pref(remKey(kind))) return; pref(remKey(kind), '1'); }
-  alarm(); toast(reminder);
-});
 // When the date changes while the app stays open, load the new day.
 setInterval(() => {
   const d = new Date();
@@ -327,7 +296,7 @@ function boyApp(me) {
   const pending = () => due().filter(c => stopStatus(c) === 'pending');
   const names = list => list.slice(0, 3).map(c => c.name).join(', ') + (list.length > 3 ? ` and ${list.length - 3} more` : '');
   function warn(title, list) {
-    alarm(); notify(`${title} ${names(list)}`);
+    alarm();
     dialog('Check all customers', h('p', {}, h('strong', {}, title)),
       list.map(c => h('div', { className: 'card alert' }, h('strong', {}, c.name), h('div', {}, c.address), S.stops[c.id]?.reason && h('div', {}, S.stops[c.id].reason))));
   }
@@ -355,8 +324,6 @@ function boyApp(me) {
     unlockSound(); S.open = true; S.lastTap = Date.now(); S.tab = 'pending';
     if (!S.run) save(setDoc(runRef, { date: today, routeId: me.routeId, boyId: me.id, startedAt: serverTimestamp() }));
     locate(); draw();
-    try { if (window.Notification?.permission === 'default') await Notification.requestPermission(); } catch {}
-    registerPush();
   }
   function finish() {
     unlockSound();
@@ -379,9 +346,6 @@ function boyApp(me) {
           h('a', { className: 'btn', target: '_blank', rel: 'noopener', href: 'https://wa.me/' + (help.replace('+', '').length === 10 ? '91' : '') + help.replace('+', '') }, 'WhatsApp'))),
       h('h3', {}, 'App permissions'), permissionRows(),
       btn('Log out', async () => {
-        pushUser = null;
-        // Stop reminders reaching this phone after logout.
-        await Promise.race([deleteDoc(doc(db, 'pushTokens', me.id)).catch(() => {}), new Promise(r => setTimeout(r, 3000))]);
         signOut(auth);
       }, 'wide danger')];
   }
@@ -508,8 +472,7 @@ function boyApp(me) {
   }, 20000));
 
   // Help details are optional, so a refusal (old rules) is ignored.
-  pushUser = me.id;
-  unsubs.push(onSnapshot(doc(db, 'settings', 'app'), x => { S.settings = x.data() || {}; pushKey = S.settings.vapidKey || WEB_PUSH_KEY; registerPush(); draw(); }, () => {}));
+  unsubs.push(onSnapshot(doc(db, 'settings', 'app'), x => { S.settings = x.data() || {}; draw(); }, () => {}));
   const mine = name => query(collection(db, name), where('routeId', '==', me.routeId));
   draw();
   const got = (key, ref, fn) => listen(ref, s => { fn(s); loaded.add(key); draw(); });
@@ -523,7 +486,7 @@ function boyApp(me) {
 /* ---------- admin ---------- */
 function adminApp(admin, user) {
   restart = () => adminApp(admin, user);
-  const S = { tab: 'today', routes: [], boys: [], customers: [], subs: {}, stops: {}, editC: null, editB: null, routeFor: '', settings: {}, phones: new Set() };
+  const S = { tab: 'today', routes: [], boys: [], customers: [], subs: {}, stops: {}, editC: null, editB: null, routeFor: '', settings: {} };
   const body = h('div');
   const tabs = h('div', { className: 'row' });
   const routeName = id => S.routes.find(r => r.id === id)?.name || id;
@@ -644,7 +607,6 @@ function adminApp(admin, user) {
     // A disabled input is left out of FormData; the saved phone is used when editing.
     const list = S.boys.map(x => h('div', { className: 'card' }, h('h3', {}, x.name + (x.active ? '' : ' (blocked)')),
       h('div', { className: 'mute' }, `${x.phone}, ${routeName(x.routeId)}`),
-      h('div', { className: 'mute' }, S.phones.has(x.id) ? 'Phone notifications: on' : 'Phone notifications: off'),
       h('div', { className: 'row' }, btn('Edit', () => { S.editB = x; draw(); }),
         btn(x.active ? 'Block' : 'Allow', () => save(updateDoc(doc(db, 'deliveryBoys', x.id), { active: !x.active }))))));
     return h('div', { className: 'split' }, form, h('div', {}, list));
@@ -690,7 +652,6 @@ function adminApp(admin, user) {
       field('Help message', 'helpText', { value: x.helpText || '', maxLength: 200 }),
       h('h3', {}, 'Reminders'),
       field('Start alarm time (first reminder is 30 minutes earlier)', 'startTime', { type: 'time', required: true, value: x.startTime || '06:30' }),
-      field('Web push key (from Firebase Cloud Messaging)', 'vapidKey', { value: x.vapidKey || WEB_PUSH_KEY, autocomplete: 'off' }),
       h('button', { className: 'pri wide' }, 'Save')),
       h('div', {}, h('div', { className: 'card' }, h('h3', {}, admin.name || 'Admin'), h('div', { className: 'mute' }, user.email), btn('Log out', () => signOut(auth), 'danger'))));
   }
@@ -706,7 +667,6 @@ function adminApp(admin, user) {
   screen('admin', topbar(initials(admin), HEADER, () => go('settings'), 'Admin'), h('div', { className: 'page' }, body), tabs);
   draw();
   unsubs.push(onSnapshot(doc(db, 'settings', 'app'), x => { S.settings = x.data() || {}; refresh(); }, () => {}));
-  unsubs.push(onSnapshot(collection(db, 'pushTokens'), s => { S.phones = new Set(rows(s).map(x => x.id)); refresh(); }, () => {}));
   listen(collection(db, 'routes'), s => {
     loaded.add('routes'); S.routes = rows(s);
     S.routes.filter(r => !watched.has(r.id)).forEach(r => {

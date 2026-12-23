@@ -172,12 +172,22 @@ function blast() {
 function celebrate(count) {
   blast(); navigator.vibrate?.([200, 80, 200, 80, 400]);
   const colours = ['#e5551f', '#e5a12f', '#9ccc45', '#355e1d', '#3b82f6', '#ec4899'];
-  const bits = Array.from({ length: 90 }, (_, i) => {
-    const angle = Math.random() * Math.PI * 2, far = 90 + Math.random() * 240;
-    return h('i', { style: `background:${colours[i % colours.length]};--x:${Math.cos(angle) * far}px;--y:${Math.sin(angle) * far}px;animation-delay:${Math.random() * 0.15}s` });
-  });
-  const confetti = h('div', { className: 'confetti', ariaHidden: 'true' }, bits);
-  document.body.append(confetti); setTimeout(() => confetti.remove(), 2600);
+  const confetti = h('div', { className: 'confetti', ariaHidden: 'true' });
+  document.body.append(confetti);
+  // Moved by script, so the paper still flies when the phone has CSS animations turned off.
+  const w = innerWidth, tall = innerHeight;
+  for (let i = 0; i < 180; i++) {
+    const bit = h('i', { style: `background:${colours[i % colours.length]}` });
+    confetti.append(bit);
+    // Two cannons from the bottom corners; the paper flies up, spreads and floats down.
+    const left = i % 2 === 0, x0 = left ? 0 : w, x1 = x0 + (left ? 1 : -1) * Math.random() * w * 0.9, top = Math.random() * tall * 0.75, turn = Math.random() * 1440 - 720;
+    bit.animate([
+      { transform: `translate(${x0}px,${tall}px) rotate(0deg)`, opacity: 1, easing: 'cubic-bezier(.1,.8,.3,1)' },
+      { transform: `translate(${x1}px,${top}px) rotate(${turn}deg)`, opacity: 1, offset: 0.3, easing: 'ease-in' },
+      { transform: `translate(${x1 + Math.random() * 80 - 40}px,${tall + 30}px) rotate(${turn * 3}deg)`, opacity: 0.9 },
+    ], { duration: 3000 + Math.random() * 1500, delay: Math.random() * 300, fill: 'both' });
+  }
+  setTimeout(() => confetti.remove(), 5000);
   dialog('All delivered! 🎉', h('p', {}, h('strong', {}, `Well done! All ${count} customers have received milk.`)));
   document.querySelector('.backdrop').classList.add('party');
 }
@@ -346,7 +356,7 @@ function boyApp(me) {
   function finish() {
     unlockSound();
     const missed = due().filter(c => stopStatus(c) !== 'delivered');
-    if (!missed.length) { toast('All customers delivered. Well done!'); return save(updateDoc(runRef, { finishedAt: serverTimestamp() })); }
+    if (!missed.length) { celebrate(due().length); return save(updateDoc(runRef, { finishedAt: serverTimestamp() })); }
     warn(`${missed.length} not delivered. Did you check all customers?`, missed);
     document.querySelector('.sheet').append(h('div', { className: 'row' },
       btn('Keep delivering', () => document.querySelector('.backdrop').remove(), 'pri'),

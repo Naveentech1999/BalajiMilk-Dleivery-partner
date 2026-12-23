@@ -220,13 +220,18 @@ async function registerPush() {
   try {
     const token = await getToken(getMessaging(app), { vapidKey: pushKey, serviceWorkerRegistration: await navigator.serviceWorker.ready });
     if (token) await setDoc(doc(db, 'pushTokens', pushUser), { token, updatedAt: serverTimestamp() });
-  } catch (err) { console.error(err); toast('Could not switch on phone notifications. Ask your admin to check the setup.'); }
+  } catch (err) {
+    console.error(err);
+    toast(err.code === 'permission-denied'
+      ? 'Notifications are off: ask your admin to publish the new Firestore rules.'
+      : `Could not switch on phone notifications (${err.code || err.name}: ${String(err.message).slice(0, 120)}).`);
+  }
 }
 // A reminder that arrives while the app is open also plays the alarm.
 navigator.serviceWorker?.addEventListener('message', e => {
   const { reminder, kind } = e.data || {};
   if (!reminder) return;
-  if (kind === 'early' || kind === 'late') { if (pref(remKey(kind))) return; pref(remKey(kind), '1'); }
+  if (['early', 'late', 'check720', 'check730'].includes(kind)) { if (pref(remKey(kind))) return; pref(remKey(kind), '1'); }
   alarm(); toast(reminder);
 });
 // When the date changes while the app stays open, load the new day.
@@ -481,7 +486,19 @@ function boyApp(me) {
     dialog('Balaji Milk Delivery', h('p', {}, h('strong', {}, late < 0 ? 'You have to start the Balaji Milk Delivery.' : 'Please tap Start route now.')),
       btn('Start route', () => { document.querySelector('.backdrop').remove(); start(); }, 'pri wide'));
   }
+  // At 7:20, and again at 7:30, ring if anyone is still not marked. Nothing rings when all are done.
+  function missedCheck() {
+    const time = new Date().toTimeString().slice(0, 5);
+    const kind = time >= '07:20' && time < '07:30' ? 'check720' : time >= '07:30' && time < '07:40' ? 'check730' : null;
+    const rest = pending();
+    if (!kind || !rest.length || pref(remKey(kind))) return false;
+    pref(remKey(kind), '1'); S.lastTap = Date.now();
+    warn(`${rest.length} not marked delivered. Did you miss them?`, rest);
+    if (audio?.state !== 'running') document.addEventListener('pointerdown', () => { unlockSound(); setTimeout(alarm, 150); }, { once: true });
+    return true;
+  }
   timers.push(setInterval(() => {
+    if (loaded.size < 5 || missedCheck()) return;
     if (!S.run) return startReminder();
     if (S.run.finishedAt) return;
     const rest = pending(); if (!rest.length) return;

@@ -6,6 +6,11 @@ export function decide({ now, clock, startTime, due, stops, run, state }) {
   const start = minutes(startTime || '06:30'), at = minutes(clock);
   // From 30 minutes before the start time until six hours after it.
   if (!due.length || at < start - 30 || at > start + 360) return null;
+  const check = at >= 440 && at < 450 ? 'check720' : at >= 450 && at < 460 ? 'check730' : null;   // 07:20, 07:30
+  const unmarked = due.filter(c => !['delivered', 'issue'].includes(stops[c.id]?.status));
+  if (check && unmarked.length && !state[check + 'At']) {
+    return { kind: check, title: `${unmarked.length} not marked delivered`, body: 'Check for missed customers. Open the app and mark them.' };
+  }
   if (!run) {
     if (at < start) return state.earlyAt ? null : { kind: 'early', title: 'Balaji Milk Delivery', body: 'You have to start the Balaji Milk Delivery.' };
     return state.lateAt ? null : { kind: 'late', title: 'Start your delivery route', body: `${due.length} customers are waiting. Open the app and tap Start route.` };

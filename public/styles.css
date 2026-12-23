@@ -99,3 +99,9 @@ label{display:block;font-size:12px;font-weight:700;color:var(--mute);margin-bott
 .snowman{position:absolute;bottom:66px;left:0;animation:stroll 22s ease-in-out infinite alternate}.snowman svg{display:block;animation:waddle .9s ease-in-out infinite alternate}
 @keyframes stroll{from{transform:translateX(6px)}to{transform:translateX(calc(100vw - 64px))}}
 @keyframes waddle{from{transform:rotate(-7deg)}to{transform:rotate(7deg) translateY(-4px)}}
+
+/* ---- no internet ---- */
+#offline{position:fixed;inset:0;z-index:100;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;padding:24px;text-align:center;background:var(--bg);color:var(--ink)}
+#offline svg{max-width:100%;color:var(--mute)}#offline p{margin:0 0 10px;font-size:15px}#offline button{width:min(280px,100%)}
+#offline .plug{animation:unplug 1.6s ease-in-out infinite}#offline .sparks{animation:spark 1.6s ease-in-out infinite}
+@keyframes unplug{50%{transform:translateX(-10px)}}@keyframes spark{50%{opacity:.2}}

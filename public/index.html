@@ -14,7 +14,21 @@
 </head>
 <body>
 <main id="root"><div class="page skeleton" role="status" aria-label="Loading"><div class="sk head"></div><div class="sk tall"></div><div class="sk"></div><div class="sk"></div></div></main>
+<div id="offline" role="alertdialog" aria-labelledby="offline-title" hidden>
+  <svg viewBox="0 0 320 180" width="280" role="img" aria-label="A plug pulled out of its socket">
+  <path d="M0 122C40 122 40 92 82 92" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+  <g class="plug"><rect x="80" y="70" width="46" height="44" rx="12" fill="#355e1d"/><path d="M126 82h20M126 102h20" stroke="#8a9a80" stroke-width="7" stroke-linecap="round"/></g>
+  <g class="sparks" stroke="#e5a12f" stroke-width="5" stroke-linecap="round"><path d="M164 70l-6-16M172 92h-14M164 114l-6 16M176 68l8-14M176 116l8 14"/></g>
+  <g><rect x="192" y="66" width="46" height="52" rx="12" fill="#e5551f"/><circle cx="204" cy="82" r="4.5" fill="#fff"/><circle cx="204" cy="102" r="4.5" fill="#fff"/></g>
+  <path d="M238 92c42 0 42 30 82 30" fill="none" stroke="currentColor" stroke-width="7" stroke-linecap="round"/>
+</svg>
+  <h1 id="offline-title">No internet connection</h1>
+  <p>Please check your Internet connection.</p>
+  <button type="button" class="pri grad" id="offline-retry">Try again</button>
+  <button type="button" id="offline-skip">Continue offline</button>
+</div>
 <p id="toast" role="status" hidden></p>
+<script src="offline.js" defer></script>
 <script type="module" src="app.js"></script>
 </body>
 </html>

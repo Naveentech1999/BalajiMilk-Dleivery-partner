@@ -128,6 +128,10 @@ function loginScreen(message) {
       h('p', { className: 'mute' }, 'Admin and delivery boy log in here. Your account decides which page opens.')));
 }
 
+// Never leave the loading screen up for ever: give up after 15 seconds and say why.
+const read = ref => Promise.race([getDoc(ref), new Promise((_, no) => setTimeout(() => no({ code: 'unavailable' }), 15000))]);
+const NO_DATABASE = 'The database did not answer. In the Firebase console, open Firestore Database and check that a database named (default) exists. Then check your internet and try again.';
+
 onAuthStateChanged(auth, async user => {
   reset();
   document.querySelector('.backdrop')?.remove();
@@ -136,17 +140,17 @@ onAuthStateChanged(auth, async user => {
   // Each account may always read its own admins record, so a refusal there means the rules.
   let problem;
   try {
-    const record = await getDoc(doc(db, 'admins', user.uid));
+    const record = await read(doc(db, 'admins', user.uid));
     if (record.exists()) return adminApp(record.data(), user);
   } catch (err) {
     problem = err.code === 'permission-denied'
       ? 'Firestore rules are not published. Paste firestore.rules into Firestore Database > Rules and click Publish.'
-      : explain(err);
+      : err.code === 'unavailable' ? NO_DATABASE : explain(err);
   }
   if (!problem) {
     const noRecord = `No record found for this account. For an admin, add admins/${user.uid} in Firestore. For a delivery boy, add an active deliveryBoys record with this UID.`;
     try {
-      const me = await getDoc(doc(db, 'deliveryBoys', user.uid));
+      const me = await read(doc(db, 'deliveryBoys', user.uid));
       if (me.exists() && me.data().active) return boyApp({ id: user.uid, ...me.data() });
       problem = noRecord;
     } catch (err) { problem = err.code === 'permission-denied' ? noRecord : explain(err); }
@@ -156,7 +160,7 @@ onAuthStateChanged(auth, async user => {
       h('h1', {}, 'No access yet'),
       h('p', {}, problem),
       h('p', { className: 'mute' }, 'Your User UID: ' + user.uid),
-      btn('Sign out', () => signOut(auth), 'pri')));
+      h('div', { className: 'row' }, btn('Try again', () => location.reload(), 'pri'), btn('Sign out', () => signOut(auth)))));
   }
 });
 

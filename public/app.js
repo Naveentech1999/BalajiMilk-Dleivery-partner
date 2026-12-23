@@ -438,7 +438,7 @@ function boyApp(me) {
     const kind = late < 0 ? 'early' : 'late';
     if (pref(remKey(kind))) return;
     pref(remKey(kind), '1');
-    const ring = () => late < 0 ? tone([988, 1319, 988, 1319, 988, 1319, 988, 1319]) : alarm();
+    const ring = alarm;
     if (audio?.state === 'running') ring();
     else document.addEventListener('pointerdown', () => { unlockSound(); setTimeout(ring, 150); }, { once: true });
     dialog('Balaji Milk Delivery', h('p', {}, h('strong', {}, late < 0 ? 'You have to start the Balaji Milk Delivery.' : 'Please tap Start route now.')),

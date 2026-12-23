@@ -1,5 +1,5 @@
 // Network first, so updates show at once; the saved copy is used offline.
-const CACHE = 'balaji-v18';
+const CACHE = 'balaji-v19';
 self.addEventListener('fetch', e => {
   const url = new URL(e.request.url);
   if (e.request.method !== 'GET' || (url.origin !== location.origin && url.hostname !== 'www.gstatic.com')) return;

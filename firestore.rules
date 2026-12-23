@@ -1,0 +1,61 @@
+rules_version = '2';
+service cloud.firestore {
+  match /databases/{database}/documents {
+    function signedIn() { return request.auth != null; }
+    function me() {
+      return /databases/$(database)/documents/deliveryBoys/$(request.auth.uid);
+    }
+    function isAdmin() {
+      return signedIn() &&
+        exists(/databases/$(database)/documents/admins/$(request.auth.uid));
+    }
+    function isBoy() {
+      return signedIn() && exists(me()) && get(me()).data.active == true;
+    }
+    function myRoute() { return get(me()).data.routeId; }
+    function myRun(runId) {
+      return isBoy() &&
+        runId.matches('[0-9]{4}-[0-9]{2}-[0-9]{2}_' + myRoute());
+    }
+
+    match /admins/{id} {
+      allow get: if signedIn() && request.auth.uid == id;
+    }
+    match /deliveryBoys/{id} {
+      allow get: if isBoy() && request.auth.uid == id;
+      allow read, write: if isAdmin();
+    }
+    match /routes/{routeId} {
+      allow get: if isBoy() && routeId == myRoute();
+      allow read, write: if isAdmin();
+    }
+    match /customers/{id} {
+      allow read: if isBoy() && resource.data.routeId == myRoute();
+      allow read, write: if isAdmin();
+    }
+    match /subscriptions/{id} {
+      allow read: if isBoy() && resource.data.routeId == myRoute();
+      allow read, write: if isAdmin();
+    }
+    match /runs/{runId} {
+      allow get: if myRun(runId);
+      allow create: if myRun(runId)
+        && request.resource.data.keys().hasOnly(['date','routeId','boyId','startedAt'])
+        && request.resource.data.routeId == myRoute()
+        && request.resource.data.boyId == request.auth.uid
+        && runId == request.resource.data.date + '_' + myRoute();
+      allow update: if myRun(runId)
+        && request.resource.data.diff(resource.data).affectedKeys().hasOnly(['finishedAt']);
+      allow read, write: if isAdmin();
+
+      match /stops/{customerId} {
+        allow read: if myRun(runId);
+        allow create, update: if myRun(runId)
+          && get(/databases/$(database)/documents/customers/$(customerId)).data.routeId == myRoute()
+          && request.resource.data.keys().hasOnly(['status','reason','updatedAt'])
+          && request.resource.data.status in ['pending','delivered','issue'];
+        allow read, write: if isAdmin();
+      }
+    }
+  }
+}

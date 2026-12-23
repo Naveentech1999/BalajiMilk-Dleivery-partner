@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Balaji Milk admin</title>
+<style>
+body{margin:0;background:#eef3f6;color:#122733;font:16px/1.4 system-ui,sans-serif}main{max-width:620px;margin:auto;padding:16px}
+h1,h2{color:#0b5c73}form,.card{background:#fff;border:1px solid #d3dee4;border-radius:12px;padding:14px;margin-bottom:12px}
+label{display:block;font-size:14px;margin-bottom:8px}input,select{display:block;box-sizing:border-box;width:100%;font:inherit;padding:9px;border:1px solid #b9c8d0;border-radius:8px}
+button{font:inherit;font-weight:700;padding:9px 14px;margin:2px;border-radius:8px;border:1px solid #0b5c73;background:#fff;color:#0b5c73;cursor:pointer}
+.pri{background:#0b5c73;color:#fff}.days{display:flex;flex-wrap:wrap;gap:10px}.days label{display:flex;gap:4px}.days input{width:auto}
+#msg{font-weight:700;color:#8a3b12}[hidden]{display:none!important}
+</style>
+</head>
+<body>
+<main>
+<h1>Balaji Milk admin</h1>
+<p id="msg" role="status"></p>
+<form id="login">
+  <label>Admin email<input id="email" type="email" required autocomplete="username"></label>
+  <label>Password<input id="password" type="password" required autocomplete="current-password"></label>
+  <button class="pri">Sign in</button>
+</form>
+<div id="app" hidden>
+  <button id="out">Sign out</button>
+  <form id="cust">
+    <h2 id="formTitle">Add customer</h2>
+    <label>Name<input id="name" required></label>
+    <label>Mobile (optional)<input id="mobile" inputmode="numeric" pattern="[0-9]{10}" title="10 digits"></label>
+    <label>Address<input id="address" required></label>
+    <label>Apartment name (empty for a house)<input id="building"></label>
+    <label>Location as latitude, longitude (copy it from Google Maps)<input id="location" required placeholder="17.385044, 78.486671"></label>
+    <button type="button" id="here">Use this device's location</button>
+    <label>Route<select id="routeId" required></select></label>
+    <label>Stop number on the route<input id="order" type="number" min="1" value="1" required></label>
+    <label>Milk brand<input id="brand" required></label>
+    <label>Packet size (ml)<select id="packetMl"><option>500</option><option>250</option><option>1000</option></select></label>
+    <label>Packets per delivery<input id="quantity" type="number" min="1" value="1" required></label>
+    <div>Delivery days<div class="days" id="days"></div></div>
+    <button class="pri" id="save">Save customer</button>
+    <button type="button" id="cancel" hidden>Cancel edit</button>
+  </form>
+  <h2>Customers</h2>
+  <div id="list"></div>
+</div>
+</main>
+<script type="module">
+import { initializeApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
+import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
+import { getFirestore, collection, doc, getDoc, onSnapshot, writeBatch, GeoPoint } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+
+// PASTE YOUR WEB APP CONFIG HERE (Firebase > Project settings > Your apps > Web app)
+const firebaseConfig = {
+  apiKey: "AIzaSyBxwoFmtcXLsjBLGstRRXCqiX1SNK3SVZs",
+  authDomain: "bd-deliverypartner.firebaseapp.com",
+  projectId: "bd-deliverypartner",
+  appId: "1:621000106709:web:f465f77433b2ee1ba8785c"
+};
+
+const $ = id => document.getElementById(id);
+const say = t => $('msg').textContent = t;
+const DAYS = ['Mon','Tue','Wed','Thu','Fri','Sat','Sun'];
+DAYS.forEach(d => {
+  const l = document.createElement('label'), i = document.createElement('input');
+  i.type = 'checkbox'; i.value = d; i.checked = i.defaultChecked = true; l.append(i, d); $('days').append(l);
+});
+
+if (firebaseConfig.apiKey.startsWith('PASTE')) {
+  say('Setup needed: paste your web app config into index.html.');
+  $('login').hidden = true;
+  throw new Error('Missing config');
+}
+
+const app = initializeApp(firebaseConfig), auth = getAuth(app), db = getFirestore(app);
+let customers = [], subs = {}, editing = null, stops = [];
+
+$('login').onsubmit = async e => {
+  e.preventDefault(); say('Signing in…');
+  try { await signInWithEmailAndPassword(auth, $('email').value.trim(), $('password').value); }
+  catch (err) { say('Sign-in failed: ' + err.code); }
+};
+$('out').onclick = () => signOut(auth);
+
+onAuthStateChanged(auth, async user => {
+  stops.forEach(f => f()); stops = []; $('app').hidden = true; $('login').hidden = !!user;
+  if (!user) return;
+  try {
+    if (!(await getDoc(doc(db, 'admins', user.uid))).exists()) {
+      await signOut(auth); return say('This account is not an admin.');
+    }
+  } catch (err) { $('login').hidden = false; return say('Could not check admin access: ' + err.code); }
+  $('app').hidden = false; say(''); $('password').value = '';
+  const fail = err => say('Could not load data: ' + err.code);
+  stops = [
+    onSnapshot(collection(db, 'routes'), s => {
+      const chosen = $('routeId').value;
+      $('routeId').replaceChildren(...s.docs.map(d => new Option(d.data().name || d.id, d.id)));
+      if (chosen) $('routeId').value = chosen;
+    }, fail),
+    onSnapshot(collection(db, 'customers'), s => { customers = s.docs.map(d => ({ id: d.id, ...d.data() })); draw(); }, fail),
+    onSnapshot(collection(db, 'subscriptions'), s => { subs = Object.fromEntries(s.docs.map(d => [d.id, d.data()])); draw(); }, fail)
+  ];
+});
+
+function draw() {
+  const rows = customers.sort((a, b) => a.routeId.localeCompare(b.routeId) || a.order - b.order).map(c => {
+    const s = subs[c.id] || {}, box = document.createElement('div'), text = document.createElement('div');
+    box.className = 'card';
+    text.textContent = `${c.order}. ${c.name}, ${c.address} — ${s.quantity || 0} × ${s.packetMl || ''} ml ${s.brand || ''}${c.active ? '' : ' (stopped)'}`;
+    const button = (label, fn) => { const b = document.createElement('button'); b.textContent = label; b.onclick = fn; return b; };
+    box.append(text, button('Edit', () => edit(c)), button(c.active ? 'Stop delivery' : 'Restart', () => setActive(c)));
+    return box;
+  });
+  $('list').replaceChildren(...rows);
+}
+
+async function setActive(c) {
+  try { const b = writeBatch(db); b.update(doc(db, 'customers', c.id), { active: !c.active }); await b.commit(); }
+  catch (err) { say('Not saved: ' + err.code); }
+}
+
+function edit(c) {
+  const s = subs[c.id] || {};
+  editing = c;
+  for (const k of ['name','mobile','address','building','routeId','order']) $(k).value = c[k] ?? '';
+  $('location').value = c.location ? `${c.location.latitude}, ${c.location.longitude}` : '';
+  $('brand').value = s.brand || ''; $('packetMl').value = s.packetMl || 500; $('quantity').value = s.quantity || 1;
+  document.querySelectorAll('#days input').forEach(i => i.checked = (s.days || DAYS).includes(i.value));
+  $('formTitle').textContent = 'Edit customer'; $('cancel').hidden = false; $('cust').scrollIntoView();
+}
+function clearForm() {
+  editing = null; $('cust').reset(); $('formTitle').textContent = 'Add customer'; $('cancel').hidden = true;
+}
+$('cancel').onclick = clearForm;
+
+$('here').onclick = () => navigator.geolocation.getCurrentPosition(
+  p => $('location').value = `${p.coords.latitude.toFixed(6)}, ${p.coords.longitude.toFixed(6)}`,
+  () => say('Could not get the location. Allow location access or paste it.'),
+  { enableHighAccuracy: true });
+
+$('cust').onsubmit = async e => {
+  e.preventDefault();
+  const v = id => $(id).value.trim();
+  const parts = v('location').split(',').map(x => x.trim()), [lat, lng] = parts.map(Number);
+  if (parts.length !== 2 || parts.includes('') || !(Math.abs(lat) <= 90) || !(Math.abs(lng) <= 180))
+    return say('Enter the location as latitude, longitude.');
+  const days = [...document.querySelectorAll('#days input:checked')].map(i => i.value);
+  if (!days.length) return say('Choose at least one delivery day.');
+  const ref = editing ? doc(db, 'customers', editing.id) : doc(collection(db, 'customers'));
+  const batch = writeBatch(db);
+  batch.set(ref, { name: v('name'), mobile: v('mobile'), address: v('address'), building: v('building'),
+    location: new GeoPoint(lat, lng), routeId: v('routeId'), order: Number(v('order')), active: editing ? editing.active : true });
+  batch.set(doc(db, 'subscriptions', ref.id), { customerId: ref.id, routeId: v('routeId'), brand: v('brand'),
+    packetMl: Number(v('packetMl')), quantity: Number(v('quantity')), days });
+  $('save').disabled = true; say('Saving…');
+  try { await batch.commit(); clearForm(); say('Customer saved.'); }
+  catch (err) { say('Not saved: ' + err.code); }
+  $('save').disabled = false;
+};
+</script>
+</body>
+</html>

@@ -132,6 +132,16 @@ function tone(notes, type = 'square', volume = 0.9) {
 // About four seconds of loud two-tone ringing.
 const alarm = () => { tone(Array(9).fill([1568, 1175]).flat()); navigator.vibrate?.([500, 150, 500, 150, 500, 150, 500]); };
 const chime = () => tone([523, 659, 784], 'sine');
+// A bell-like "ding-dong" for each delivery: sine partials that fade out slowly.
+function ding() {
+  if (!audio || audio.state !== 'running') return;
+  [[1047, 0], [1568, 0.14]].forEach(([freq, delay]) => [[1, 0.5], [2, 0.18], [3, 0.08]].forEach(([part, volume]) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + delay;
+    o.frequency.value = freq * part; g.gain.setValueAtTime(0.001, t);
+    g.gain.exponentialRampToValueAtTime(volume, t + 0.01); g.gain.exponentialRampToValueAtTime(0.001, t + 0.9 / part);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 1);
+  }));
+}
 async function notify(body) {
   if (window.Notification?.permission !== 'granted') return;
   try { (await navigator.serviceWorker.ready).showNotification(HEADER, { body, icon: 'icon-192.png', tag: 'missed', renotify: true }); } catch {}
@@ -287,7 +297,7 @@ function boyApp(me) {
     const skipped = rest.filter(x => x.order < c.order && !S.warned.has(x.id));
     if (skipped.length) { skipped.forEach(x => S.warned.add(x.id)); warn('You missed an earlier customer:', skipped); }
     else if (!rest.length && due().every(x => x.id === c.id || stopStatus(x) === 'delivered')) { chime(); toast('All customers delivered. Well done!'); }
-    else tone([784], 'sine');
+    else ding();
   }
   const metres = c => {
     if (!S.here || !c.location) return null;

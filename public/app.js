@@ -55,22 +55,22 @@ const dueToday = (c, sub) => c.active && sub && (sub.days || []).includes(DAYS[n
 
 const HEADER = 'Balaji Milk Delivery Partner';
 const MILK_TYPES = ['TM', 'CM', 'SM', 'WM', 'A2', 'Gold'];
-const BRANDS = ['Amul', 'Heritage', 'Vijaya', 'Jersey', 'Nandini', 'Mother Dairy'];
-// Today's litres: one card for each brand, with a box for every milk type.
-const litres = ml => (ml / 1000).toLocaleString('en-IN', { maximumFractionDigits: 2 }) + ' L';
-const total = boxes => litres(Object.values(boxes).reduce((a, b) => a + b, 0));
+const BRANDS = ['Amul', 'Heritage', 'Vijaya', 'Nandini'];
+// Today's packets: one card for each brand, with a box for every milk type.
+const packets = n => `${n} ${n === 1 ? 'packet' : 'packets'}`;
+const total = boxes => packets(Object.values(boxes).reduce((a, b) => a + b, 0));
 function brandBoxes(subs) {
   const empty = () => Object.fromEntries(MILK_TYPES.map(t => [t, 0]));
   const brands = new Map(BRANDS.map(n => [n.toLowerCase(), { name: n, types: empty() }]));
   subs.forEach(s => {
     const name = (s.brand || 'Other').trim(), key = name.toLowerCase(), type = s.milkType || 'Other';
     if (!brands.has(key)) brands.set(key, { name, types: empty() });
-    const t = brands.get(key).types; t[type] = (t[type] || 0) + s.quantity * s.packetMl;
+    const t = brands.get(key).types; t[type] = (t[type] || 0) + Number(s.quantity);
   });
   const all = [...brands.values()].flatMap(x => Object.values(x.types)).reduce((a, b) => a + b, 0);
-  return h('div', {}, h('div', { className: 'row between' }, h('h2', {}, 'Milk for today'), h('strong', {}, litres(all))),
+  return h('div', {}, h('div', { className: 'row between' }, h('h2', {}, 'Milk for today'), h('strong', {}, packets(all))),
     [...brands.values()].map(x => h('div', { className: 'card brand' }, h('div', { className: 'row between' }, h('h3', {}, x.name), h('strong', {}, total(x.types))),
-      h('div', { className: 'litres' }, Object.entries(x.types).map(([t, v]) => h('div', { className: v ? 'on' : '' }, h('span', {}, t), h('b', {}, litres(v))))))));
+      h('div', { className: 'litres' }, Object.entries(x.types).map(([t, v]) => h('div', { className: v ? 'on' : '' }, h('span', {}, t), h('b', {}, v)))))));
 }
 const initials = p => (p?.shortName || (p?.name || 'A').split(/\s+/).map(w => w[0]).join('')).slice(0, 3).toUpperCase();
 const loginEmail = id => (id.includes('@') ? id : id.replace(/\D/g, '').slice(-10) + '@balaji.app').toLowerCase();
@@ -384,8 +384,6 @@ function boyApp(me) {
         h('div', { className: 'card' },
           h('div', { className: 'date' }, fullDate()),
           h('div', { className: 'row between' }, h('h3', {}, (S.route?.name || me.routeId) + ' today'), h('span', { className: 'badge ok' }, state)),
-          h('div', {}, h('span', { className: 'big' }, `${n.delivered} / ${total}`), ' delivered'),
-          h('div', { className: 'bar' }, bar(n.delivered, '--ok'), bar(n.issue, '--bad')),
           h('div', { className: 'counts' }, counts),
           h('p', {}, h('strong', {}, !total ? '' : left ? `${left} ${left > 1 ? 'customers still need' : 'customer still needs'} delivery` : 'Every customer has received milk.'))),
         late && h('div', { className: 'card alert' }, `It is past the ${S.route.cutoffTime} cut-off and ${n.pending} stops are pending.`),
@@ -405,6 +403,8 @@ function boyApp(me) {
           !finished && total > 0 && btn('Finish route', finish, 'pri wide grad')]],
       delivered: () => [
         h('h1', {}, `Delivered (${n.delivered})`),
+        h('div', { className: 'card' }, h('div', {}, h('span', { className: 'big' }, `${n.delivered} / ${total}`), ' delivered'),
+          h('div', { className: 'bar' }, bar(n.delivered, '--ok'), bar(n.issue, '--bad'))),
         n.delivered ? cards(list.filter(c => stopStatus(c) === 'delivered')) : none('No deliveries marked yet.')],
       settings: () => [h('h1', {}, 'Settings'), profileCards()],
     };

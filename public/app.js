@@ -1,6 +1,6 @@
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
-import { initializeFirestore, persistentLocalCache, collection, doc, getDoc, setDoc, updateDoc, onSnapshot, query, where, writeBatch, serverTimestamp, GeoPoint } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { initializeFirestore, persistentLocalCache, collection, doc, getDoc, getDocFromCache, setDoc, updateDoc, onSnapshot, query, where, writeBatch, serverTimestamp, GeoPoint } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
 import { festival, decorate } from './festive.js';
 
 // Web config is public by design. Access is controlled by firestore.rules.
@@ -241,9 +241,22 @@ function loginScreen(message) {
       msg, submit));
 }
 
-// Never leave the loading screen up for ever: give up after 15 seconds and say why.
-const read = ref => Promise.race([getDoc(ref), new Promise((_, no) => setTimeout(() => no({ code: 'unavailable' }), 15000))]);
-const NO_DATABASE = 'The database did not answer. In the Firebase console, open Firestore Database and check that a database named (default) exists. Then check your internet and try again.';
+// Ask the server, and use the saved copy if it cannot be reached. Never wait more than 15 seconds.
+async function read(ref, savedOnly) {
+  try {
+    if (savedOnly || !navigator.onLine) throw { code: 'unavailable' };
+    return await Promise.race([getDoc(ref), new Promise((_, no) => setTimeout(() => no({ code: 'unavailable' }), 15000))]);
+  } catch (err) {
+    if (err.code !== 'unavailable') throw err;
+    return getDocFromCache(ref).catch(() => { throw err; });
+  }
+}
+function noInternet() {
+  screen('', h('div', { className: 'card' }, h('h1', {}, 'No internet connection'),
+    h('p', {}, 'Please check your Internet connection, then try again.'),
+    h('div', { className: 'row' }, btn('Try again', () => location.reload(), 'pri'), btn('Sign out', () => signOut(auth)))));
+  addEventListener('online', () => location.reload(), { once: true });
+}
 
 onAuthStateChanged(auth, async user => {
   reset();
@@ -251,7 +264,7 @@ onAuthStateChanged(auth, async user => {
   if (!user) { const text = notice; notice = ''; return loginScreen(text); }
   screen('', skeleton());
   // Each account may always read its own admins record, so a refusal there means the rules.
-  let problem;
+  let problem, unreached = false;
   try {
     const record = await read(doc(db, 'admins', user.uid));
     if (record.exists()) {
@@ -259,20 +272,27 @@ onAuthStateChanged(auth, async user => {
       wanted = null; return adminApp(record.data(), user);
     }
   } catch (err) {
-    problem = err.code === 'permission-denied'
+    // A delivery boy's phone may have no saved answer here, so still look for the delivery record.
+    if (err.code === 'unavailable') unreached = true;
+    else problem = err.code === 'permission-denied'
       ? 'Firestore rules are not published. Paste firestore.rules into Firestore Database > Rules and click Publish.'
-      : err.code === 'unavailable' ? NO_DATABASE : explain(err);
+      : explain(err);
   }
   if (!problem) {
     const noRecord = `No record found for this account. For an admin, add admins/${user.uid} in Firestore. For a delivery boy, add an active deliveryBoys record with this UID.`;
     try {
-      const me = await read(doc(db, 'deliveryBoys', user.uid));
+      // If the server has just failed to answer, do not make him wait a second time.
+      const me = await read(doc(db, 'deliveryBoys', user.uid), unreached);
       if (me.exists() && me.data().active) {
         if (wanted === 'admin') { wanted = null; notice = 'This is a delivery boy account. Use the Delivery boy tab.'; return signOut(auth); }
         wanted = null; return boyApp({ id: user.uid, ...me.data() });
       }
+      if (unreached) return noInternet();
       problem = noRecord;
-    } catch (err) { problem = err.code === 'permission-denied' ? noRecord : explain(err); }
+    } catch (err) {
+      if (err.code === 'unavailable' || unreached) return noInternet();
+      problem = err.code === 'permission-denied' ? noRecord : explain(err);
+    }
   }
   {
     screen('', h('div', { className: 'card' },

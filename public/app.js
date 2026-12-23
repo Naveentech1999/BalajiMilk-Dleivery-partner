@@ -48,6 +48,9 @@ const listen = (ref, fn) => unsubs.push(onSnapshot(ref, fn, fail));
 const rows = s => s.docs.map(d => ({ id: d.id, ...d.data() }));
 function reset() { restart = null; unsubs.forEach(f => f()); unsubs = []; timers.forEach(clearInterval); timers = []; }
 function screen(kind, ...kids) { root.className = kind || ''; root.replaceChildren(...clean(kids)); }
+// Grey placeholder blocks shown while data is on its way.
+const skeleton = () => h('div', { className: 'page skeleton', role: 'status', ariaLabel: 'Loading' },
+  ['head', 'tall', '', ''].map(size => h('div', { className: 'sk ' + size })));
 const dueToday = (c, sub) => c.active && sub && (sub.days || []).includes(DAYS[now.getDay()]);
 
 const HEADER = 'Balaji Milk Delivery Partner';
@@ -100,15 +103,16 @@ let audio, wake;
 function unlockSound() {
   try { audio ||= new (window.AudioContext || window.webkitAudioContext)(); audio.resume(); } catch {}
 }
-function tone(notes, type = 'square') {
+function tone(notes, type = 'square', volume = 0.9) {
   if (!audio || audio.state !== 'running') return;
   notes.forEach((freq, i) => {
     const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + i * 0.22;
-    o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(0.25, t); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
+    o.type = type; o.frequency.value = freq; g.gain.setValueAtTime(volume, t); g.gain.setValueAtTime(volume, t + 0.16); g.gain.exponentialRampToValueAtTime(0.001, t + 0.2);
     o.connect(g).connect(audio.destination); o.start(t); o.stop(t + 0.2);
   });
 }
-const alarm = () => { tone([880, 660, 880, 660, 880, 660]); navigator.vibrate?.([300, 100, 300, 100, 300]); };
+// About four seconds of loud two-tone ringing.
+const alarm = () => { tone(Array(9).fill([1568, 1175]).flat()); navigator.vibrate?.([500, 150, 500, 150, 500, 150, 500]); };
 const chime = () => tone([523, 659, 784], 'sine');
 async function notify(body) {
   if (window.Notification?.permission !== 'granted') return;
@@ -209,7 +213,7 @@ onAuthStateChanged(auth, async user => {
   reset();
   document.querySelector('.backdrop')?.remove();
   if (!user) { const text = notice; notice = ''; return loginScreen(text); }
-  screen('', h('div', { className: 'splash' }, video('rider-ride.mp4', false), h('h1', {}, wordmark()), h('p', { className: 'msg' }, 'Loading your account…')));
+  screen('', skeleton());
   // Each account may always read its own admins record, so a refusal there means the rules.
   let problem;
   try {
@@ -331,7 +335,9 @@ function boyApp(me) {
                         : [btn('Undo', () => mark(c, 'pending')), nav]));
   }
 
+  const loaded = new Set();
   function draw() {
+    if (loaded.size < 5) return screen('boy', topbar(initials(me), HEADER, profile), skeleton());
     const list = due().sort((a, b) => a.order - b.order);
     const n = { pending: 0, delivered: 0, issue: 0 }; list.forEach(c => n[stopStatus(c)]++);
     const total = list.length, left = n.pending + n.issue, started = !!S.run, finished = !!S.run?.finishedAt;
@@ -386,7 +392,7 @@ function boyApp(me) {
     const kind = late < 0 ? 'early' : 'late';
     if (pref(remKey(kind))) return;
     pref(remKey(kind), '1');
-    const ring = () => late < 0 ? tone([659, 880, 659, 880]) : alarm();
+    const ring = () => late < 0 ? tone([988, 1319, 988, 1319, 988, 1319, 988, 1319]) : alarm();
     if (audio?.state === 'running') ring();
     else document.addEventListener('pointerdown', () => { unlockSound(); setTimeout(ring, 150); }, { once: true });
     dialog('Balaji Milk Delivery', h('p', {}, h('strong', {}, late < 0 ? 'You have to start the Balaji Milk Delivery.' : 'Please tap Start route now.')),
@@ -405,11 +411,13 @@ function boyApp(me) {
   pushUser = me.id;
   unsubs.push(onSnapshot(doc(db, 'settings', 'app'), x => { S.settings = x.data() || {}; pushKey = S.settings.vapidKey || WEB_PUSH_KEY; registerPush(); draw(); }, () => {}));
   const mine = name => query(collection(db, name), where('routeId', '==', me.routeId));
-  listen(doc(db, 'routes', me.routeId), s => { S.route = s.data(); draw(); });
-  listen(mine('customers'), s => { S.customers = rows(s); draw(); });
-  listen(mine('subscriptions'), s => { S.subs = Object.fromEntries(rows(s).map(x => [x.id, x])); draw(); });
-  listen(runRef, s => { S.run = s.data() || null; draw(); });
-  listen(collection(runRef, 'stops'), s => { S.stops = Object.fromEntries(rows(s).map(x => [x.id, x])); draw(); });
+  draw();
+  const got = (key, ref, fn) => listen(ref, s => { fn(s); loaded.add(key); draw(); });
+  got('route', doc(db, 'routes', me.routeId), s => { S.route = s.data(); });
+  got('customers', mine('customers'), s => { S.customers = rows(s); });
+  got('subs', mine('subscriptions'), s => { S.subs = Object.fromEntries(rows(s).map(x => [x.id, x])); });
+  got('run', runRef, s => { S.run = s.data() || null; });
+  got('stops', collection(runRef, 'stops'), s => { S.stops = Object.fromEntries(rows(s).map(x => [x.id, x])); });
 }
 
 /* ---------- admin ---------- */
@@ -422,6 +430,7 @@ function adminApp(admin, user) {
   const watched = new Set();
   const typing = () => body.contains(document.activeElement) && /INPUT|SELECT/.test(document.activeElement.tagName);
   let stale = false;
+  const loaded = new Set();
   // Do not rebuild a form while someone is typing in it.
   const refresh = () => { if (S.tab !== 'today' && body.querySelector('form') && typing()) stale = true; else draw(); };
   body.addEventListener('focusout', () => setTimeout(() => { if (stale && !typing()) draw(); }, 200));
@@ -590,7 +599,7 @@ function adminApp(admin, user) {
   function draw() {
     stale = false;
     tabs.replaceChildren(...Object.entries(views).map(([k, [label]]) => btn(label, () => { S.editC = S.editB = null; S.routeFor = ''; go(k); }, S.tab === k ? 'on' : '')));
-    body.replaceChildren(views[S.tab][1]());
+    body.replaceChildren(loaded.size < 4 ? skeleton() : views[S.tab][1]());
   }
   tabs.className = 'tabs';
   screen('admin', topbar(initials(admin), HEADER, () => go('settings'), 'Admin'), h('div', { className: 'page' }, body), tabs);
@@ -598,16 +607,16 @@ function adminApp(admin, user) {
   unsubs.push(onSnapshot(doc(db, 'settings', 'app'), x => { S.settings = x.data() || {}; refresh(); }, () => {}));
   unsubs.push(onSnapshot(collection(db, 'pushTokens'), s => { S.phones = new Set(rows(s).map(x => x.id)); refresh(); }, () => {}));
   listen(collection(db, 'routes'), s => {
-    S.routes = rows(s);
+    loaded.add('routes'); S.routes = rows(s);
     S.routes.filter(r => !watched.has(r.id)).forEach(r => {
       watched.add(r.id);
       listen(collection(db, 'runs', today + '_' + r.id, 'stops'), snap => { S.stops[r.id] = Object.fromEntries(rows(snap).map(x => [x.id, x])); refresh(); });
     });
     refresh();
   });
-  listen(collection(db, 'deliveryBoys'), s => { S.boys = rows(s); refresh(); });
-  listen(collection(db, 'customers'), s => { S.customers = rows(s); refresh(); });
-  listen(collection(db, 'subscriptions'), s => { S.subs = Object.fromEntries(rows(s).map(x => [x.id, x])); refresh(); });
+  listen(collection(db, 'deliveryBoys'), s => { loaded.add('boys'); S.boys = rows(s); refresh(); });
+  listen(collection(db, 'customers'), s => { loaded.add('customers'); S.customers = rows(s); refresh(); });
+  listen(collection(db, 'subscriptions'), s => { loaded.add('subs'); S.subs = Object.fromEntries(rows(s).map(x => [x.id, x])); refresh(); });
 }
 
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js');

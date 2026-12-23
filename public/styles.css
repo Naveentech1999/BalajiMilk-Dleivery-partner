@@ -77,3 +77,25 @@ label{display:block;font-size:12px;font-weight:700;color:var(--mute);margin-bott
 .flake{position:absolute;top:-12px;border-radius:50%;background:#e3f2ff;border:1px solid #6fa8dc;box-shadow:0 0 5px #6fa8dccc;animation:fall linear infinite}
 @keyframes fall{0%{transform:translate3d(0,-10px,0)}50%{transform:translate3d(var(--drift),55vh,0)}100%{transform:translate3d(calc(var(--drift)*-1),108vh,0)}}
 @media(prefers-reduced-motion:reduce){.snow{display:none}}
+
+/* ---- festivals ---- */
+.greet{display:flex;align-items:center;justify-content:center;gap:10px;text-align:center;padding:12px 14px;margin-bottom:12px;border-radius:18px;color:#fff;font-size:15px;background:linear-gradient(115deg,#8f1d14,#d62d20 45%,#2f6b23);box-shadow:0 6px 16px #8f1d1440}.greet span{font-size:22px}
+.lights{position:absolute;left:0;right:0;bottom:-9px;display:flex;justify-content:space-around;pointer-events:none}
+.lights i{width:7px;height:10px;border-radius:50% 50% 55% 55%;animation:twinkle 1.6s ease-in-out infinite;background:#ffd23f;box-shadow:0 0 8px 2px #ffd23fcc}
+.lights i:nth-child(4n+2){background:#ff4d4d;box-shadow:0 0 8px 2px #ff4d4dcc}.lights i:nth-child(4n+3){background:#4dd4ff;box-shadow:0 0 8px 2px #4dd4ffcc}.lights i:nth-child(4n){background:#8cf05a;box-shadow:0 0 8px 2px #8cf05acc}
+@keyframes twinkle{50%{opacity:.35;transform:scale(.85)}}
+.bit{position:absolute;top:-40px;font-style:normal;font-size:22px;animation:drop linear infinite}.bit.up{top:auto;bottom:-40px;animation-name:rise;font-size:30px}
+@keyframes drop{50%{transform:translate(var(--drift),55vh) rotate(180deg)}to{transform:translate(0,110vh) rotate(360deg)}}
+@keyframes rise{50%{transform:translate(var(--drift),-55vh) rotate(8deg)}to{transform:translate(0,-110vh)}}
+.santa{position:absolute;top:0;left:-230px;animation:fly 18s linear infinite;filter:drop-shadow(0 0 2px #fff) drop-shadow(0 3px 5px rgba(0,0,0,.45))}
+.santa-in{animation:roam 18s ease-in-out infinite}
+@keyframes fly{from{transform:translateX(0)}to{transform:translateX(calc(100vw + 260px))}}
+@keyframes roam{0%{transform:translateY(12vh)}20%{transform:translateY(34vh) rotate(4deg)}40%{transform:translateY(58vh) rotate(-3deg)}60%{transform:translateY(20vh) rotate(4deg)}80%{transform:translateY(50vh) rotate(-3deg)}100%{transform:translateY(30vh)}}
+.deer{animation:bob .34s ease-in-out infinite alternate}.sleigh{animation:bob .6s ease-in-out infinite alternate}
+@keyframes bob{from{transform:translateY(-2.5px)}to{transform:translateY(2.5px)}}
+.leg{animation:stride .68s ease-in-out infinite}.shin{animation:knee .68s ease-in-out infinite}
+@keyframes stride{0%,100%{transform:rotate(-38deg)}50%{transform:rotate(38deg)}}
+@keyframes knee{0%,30%,100%{transform:rotate(0)}65%{transform:rotate(-55deg)}}
+.snowman{position:absolute;bottom:66px;left:0;animation:stroll 22s ease-in-out infinite alternate}.snowman svg{display:block;animation:waddle .9s ease-in-out infinite alternate}
+@keyframes stroll{from{transform:translateX(6px)}to{transform:translateX(calc(100vw - 64px))}}
+@keyframes waddle{from{transform:rotate(-7deg)}to{transform:rotate(7deg) translateY(-4px)}}

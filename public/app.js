@@ -1,6 +1,7 @@
 import { initializeApp, deleteApp } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-app.js";
 import { getAuth, signInWithEmailAndPassword, signOut, onAuthStateChanged, createUserWithEmailAndPassword } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-auth.js";
 import { initializeFirestore, persistentLocalCache, collection, doc, getDoc, setDoc, updateDoc, onSnapshot, query, where, writeBatch, serverTimestamp, GeoPoint } from "https://www.gstatic.com/firebasejs/10.12.2/firebase-firestore.js";
+import { festival, decorate } from './festive.js';
 
 // Web config is public by design. Access is controlled by firestore.rules.
 const config = {
@@ -79,8 +80,8 @@ const wordmark = () => h('span', { className: 'wordmark' }, 'Balaji Milk ', h('e
 const video = (src, loop = true) => h('video', { src, autoplay: true, muted: true, loop, playsInline: true });
 const topbar = (who, title, onProfile, sub) => h('header', { className: 'topbar' },
   h('button', { type: 'button', className: 'profile', ariaLabel: 'My profile', onclick: onProfile }, who),
-  h('div', {}, h('small', {}, sub || now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' })), h('strong', {}, title)),
-  tools());
+  h('div', {}, h('small', {}, sub || (festival() ? `${now.toLocaleDateString('en-IN', { day: 'numeric', month: 'short' })} · ${festival().title}` : now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long' }))), h('strong', {}, title)),
+  tools(), lights());
 const banner = (title, text, action) => h('div', { className: 'banner' },
   h('img', { src: 'rider.png', alt: '' }), h('div', {}, h('h2', {}, title), h('p', {}, text), action));
 const tel = n => String(n || '').replace(/[^\d+]/g, '');
@@ -93,27 +94,23 @@ function applyTheme() {
   if (theme) document.documentElement.dataset.theme = theme;
   document.querySelector('meta[name=theme-color]').content = isDark() ? '#0f160d' : '#355e1d';
 }
-function snow() {
-  document.querySelector('.snow')?.remove();
-  if (!snowOn) return;
-  const flakes = Array.from({ length: 40 }, () => {
-    const size = 3 + Math.random() * 6, secs = 7 + Math.random() * 10;
-    return h('i', { className: 'flake', style: `left:${Math.random() * 100}%;width:${size}px;height:${size}px;opacity:${0.55 + Math.random() * 0.4};animation-duration:${secs}s;animation-delay:-${Math.random() * secs}s;--drift:${Math.random() * 60 - 30}px` });
-  });
-  document.body.append(h('div', { className: 'snow', ariaHidden: 'true' }, flakes));
-}
+const festive = () => decorate(snowOn);
+// A row of colour lights under the header, and a greeting card for Home.
+const lights = () => festival()?.lights && h('div', { className: 'lights', ariaHidden: 'true' }, Array.from({ length: 22 }, (_, i) => h('i', { style: `animation-delay:${(i % 5) * 0.35}s` })));
+const greetingCard = () => { const f = festival(); return f && h('div', { className: 'greet' }, h('span', {}, f.icon), h('strong', {}, `${f.title}!`), h('span', {}, f.icon)); };
 function tools() {
   const mode = btn('', () => { theme = isDark() ? 'light' : 'dark'; pref('theme', theme); applyTheme(); label(); }, 'tool');
-  const flake = btn('❄', () => { snowOn = !snowOn; pref('snow', snowOn ? 'on' : 'off'); snow(); label(); }, 'tool');
+  const flake = btn('✨', () => { snowOn = !snowOn; pref('snow', snowOn ? 'on' : 'off'); festive(); label(); }, 'tool');
+  flake.hidden = !festival();
   const label = () => {
     mode.textContent = isDark() ? '☀' : '☾'; mode.ariaLabel = isDark() ? 'Switch to light mode' : 'Switch to dark mode';
-    flake.ariaLabel = snowOn ? 'Turn snow off' : 'Turn snow on'; flake.setAttribute('aria-pressed', snowOn);
+    flake.ariaLabel = snowOn ? 'Turn festival animations off' : 'Turn festival animations on'; flake.setAttribute('aria-pressed', snowOn);
   };
   label();
   return h('div', { className: 'tools' }, flake, mode);
 }
 applyTheme();
-snow();
+festive();
 
 /* ---------- sound and alerts ---------- */
 let audio;
@@ -208,6 +205,7 @@ setInterval(() => {
   const d = new Date();
   if (dayKey(d) === today) return;
   now = d; today = dayKey(d);
+  festive();
   if (restart) { const again = restart; document.querySelector('.backdrop')?.remove(); reset(); again(); }
 }, 30000);
 
@@ -395,6 +393,7 @@ function boyApp(me) {
 
     const pages = {
       home: () => [
+        greetingCard(),
         banner(`Hello ${me.name.split(' ')[0]}`, !total ? 'No customers are due today.' : `${S.route?.name || me.routeId}: ${total} customers today`,
           total > 0 && !finished && btn(started ? 'Continue route' : 'Start route', start, 'cta')),
         brandBoxes(list.filter(c => stopStatus(c) !== 'issue').map(c => S.subs[c.id]), list.filter(c => stopStatus(c) === 'issue').map(c => S.subs[c.id])),
@@ -505,7 +504,7 @@ function adminApp(admin, user) {
   function todayView() {
     const all = S.customers.filter(c => dueToday(c, S.subs[c.id]));
     const delivered = all.filter(c => S.stops[c.routeId]?.[c.id]?.status === 'delivered').length;
-    return h('div', {}, banner(fullDate(), `${delivered} of ${all.length} customers delivered`, btn('Assign routes', () => go('routes'), 'cta')),
+    return h('div', {}, greetingCard(), banner(fullDate(), `${delivered} of ${all.length} customers delivered`, btn('Assign routes', () => go('routes'), 'cta')),
       brandBoxes(all.filter(c => S.stops[c.routeId]?.[c.id]?.status !== 'issue').map(c => S.subs[c.id]), all.filter(c => S.stops[c.routeId]?.[c.id]?.status === 'issue').map(c => S.subs[c.id])),
       h('div', { className: 'grid' }, S.routes.map(r => {
       const list = S.customers.filter(c => c.routeId === r.id && dueToday(c, S.subs[c.id]));

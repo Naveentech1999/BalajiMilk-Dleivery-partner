@@ -4,11 +4,11 @@ export const minutes = hhmm => { const [h, m] = String(hhmm).split(':').map(Numb
 
 export function decide({ now, clock, startTime, due, stops, run, state }) {
   const start = minutes(startTime || '06:30'), at = minutes(clock);
-  // Only from the start time until six hours after it, so nobody is disturbed later in the day.
-  if (!due.length || at < start || at > start + 360) return null;
+  // From 30 minutes before the start time until six hours after it.
+  if (!due.length || at < start - 30 || at > start + 360) return null;
   if (!run) {
-    if ((state.startCount || 0) >= 4 || now - (state.startAt || 0) < EVERY - 60000) return null;
-    return { kind: 'start', title: 'Start your delivery route', body: `${due.length} customers are waiting. Open the app and tap Start route.` };
+    if (at < start) return state.earlyAt ? null : { kind: 'early', title: 'Balaji Milk Delivery', body: 'You have to start the Balaji Milk Delivery.' };
+    return state.lateAt ? null : { kind: 'late', title: 'Start your delivery route', body: `${due.length} customers are waiting. Open the app and tap Start route.` };
   }
   const pending = due.filter(c => !['delivered', 'issue'].includes(stops[c.id]?.status));
   if (!pending.length) return null;

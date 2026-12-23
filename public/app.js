@@ -16,8 +16,10 @@ const app = initializeApp(config), auth = getAuth(app);
 const db = initializeFirestore(app, { localCache: persistentLocalCache() });
 
 const DAYS = ['Sun','Mon','Tue','Wed','Thu','Fri','Sat'];
-const now = new Date();
-const today = [now.getFullYear(), now.getMonth() + 1, now.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+const dayKey = d => [d.getFullYear(), d.getMonth() + 1, d.getDate()].map(n => String(n).padStart(2, '0')).join('-');
+let now = new Date(), today = dayKey(now), restart = null;
+const fullDate = () => now.toLocaleDateString('en-IN', { weekday: 'long', day: 'numeric', month: 'long', year: 'numeric' });
+const remKey = kind => `reminded-${today}-${kind}`;
 const root = document.getElementById('root');
 let unsubs = [], timers = [], toastTimer;
 
@@ -44,7 +46,7 @@ const fail = err => toast(explain(err));
 const save = p => p.catch(fail);
 const listen = (ref, fn) => unsubs.push(onSnapshot(ref, fn, fail));
 const rows = s => s.docs.map(d => ({ id: d.id, ...d.data() }));
-function reset() { unsubs.forEach(f => f()); unsubs = []; timers.forEach(clearInterval); timers = []; }
+function reset() { restart = null; unsubs.forEach(f => f()); unsubs = []; timers.forEach(clearInterval); timers = []; }
 function screen(kind, ...kids) { root.className = kind || ''; root.replaceChildren(...clean(kids)); }
 const dueToday = (c, sub) => c.active && sub && (sub.days || []).includes(DAYS[now.getDay()]);
 
@@ -153,7 +155,19 @@ async function registerPush() {
   } catch (err) { console.error(err); toast('Could not switch on phone notifications. Ask your admin to check the setup.'); }
 }
 // A reminder that arrives while the app is open also plays the alarm.
-navigator.serviceWorker?.addEventListener('message', e => { if (e.data?.reminder) { alarm(); toast(e.data.reminder); } });
+navigator.serviceWorker?.addEventListener('message', e => {
+  const { reminder, kind } = e.data || {};
+  if (!reminder) return;
+  if (kind === 'early' || kind === 'late') { if (pref(remKey(kind))) return; pref(remKey(kind), '1'); }
+  alarm(); toast(reminder);
+});
+// When the date changes while the app stays open, load the new day.
+setInterval(() => {
+  const d = new Date();
+  if (dayKey(d) === today) return;
+  now = d; today = dayKey(d);
+  if (restart) { const again = restart; document.querySelector('.backdrop')?.remove(); reset(); again(); }
+}, 30000);
 
 /* ---------- sign in ---------- */
 // Which login tab was used, and a message to show after sending someone back.
@@ -231,6 +245,7 @@ onAuthStateChanged(auth, async user => {
 
 /* ---------- delivery boy ---------- */
 function boyApp(me) {
+  restart = () => boyApp(me);
   const S = { customers: [], subs: {}, stops: {}, run: null, route: null, settings: {}, filter: 'all', here: null, open: false, warned: new Set(), lastTap: Date.now() };
   const runRef = doc(db, 'runs', today + '_' + me.routeId);
 
@@ -320,6 +335,8 @@ function boyApp(me) {
     const list = due().sort((a, b) => a.order - b.order);
     const n = { pending: 0, delivered: 0, issue: 0 }; list.forEach(c => n[stopStatus(c)]++);
     const total = list.length, left = n.pending + n.issue, started = !!S.run, finished = !!S.run?.finishedAt;
+    const reached = Math.max(-1, ...list.filter(c => stopStatus(c) === 'delivered').map(c => c.order));
+    const skipped = list.filter(c => stopStatus(c) === 'pending' && c.order < reached);
     const state = !total ? 'No stops today' : !left ? 'Completed' : finished ? 'Finished with missed' : started ? 'In progress' : 'Not started';
     const late = started && !finished && n.pending > 0 && S.route?.cutoffTime && now.toTimeString().slice(0, 5) > S.route.cutoffTime;
     const count = (key, label) => btn([], () => { S.filter = S.filter === key ? 'all' : key; draw(); }, S.filter === key ? 'pri' : '');
@@ -339,6 +356,7 @@ function boyApp(me) {
         !riding && banner(`Hello ${me.name.split(' ')[0]}`, !total ? 'No customers are due today.' : `${S.route?.name || me.routeId}: ${total} customers today`,
           total > 0 && btn(started ? 'Continue route' : 'Start route', start, 'cta')),
         h('div', { className: 'card' },
+          h('div', { className: 'date' }, fullDate()),
           h('div', { className: 'row between' }, h('h3', {}, (S.route?.name || me.routeId) + ' today'), h('span', { className: 'badge ok' }, state)),
           h('div', {}, h('span', { className: 'big' }, `${n.delivered} / ${total}`), ' delivered'),
           h('div', { className: 'bar' }, bar(n.delivered, '--ok'), bar(n.issue, '--bad')),
@@ -347,10 +365,10 @@ function boyApp(me) {
         late && h('div', { className: 'card alert' }, `It is past the ${S.route.cutoffTime} cut-off and ${n.pending} stops are pending.`),
         finished && missed.length > 0 && h('div', { className: 'card alert' }, h('h3', {}, 'Missed delivery alert'),
           missed.map(c => h('div', {}, `${c.name}, ${c.address}${S.stops[c.id]?.reason ? ' (' + S.stops[c.id].reason + ')' : ''}`))),
-        started && left > 0 && h('div', { className: 'card alert' }, h('h3', {}, `Pending customers (${left})`),
-          h('p', { className: 'mute' }, 'Check that you have not forgotten anyone.'),
-          list.filter(c => stopStatus(c) !== 'delivered').map(c => h('div', { className: 'line row between' },
-            h('div', {}, h('strong', {}, c.name), h('div', {}, c.address), S.stops[c.id]?.reason && h('div', { className: 'mute' }, S.stops[c.id].reason)),
+        !finished && skipped.length > 0 && h('div', { className: 'card alert' }, h('h3', {}, `Missed customers (${skipped.length})`),
+          h('p', { className: 'mute' }, 'You delivered to a later stop. Did you forget these?'),
+          skipped.map(c => h('div', { className: 'line row between' },
+            h('div', {}, h('strong', {}, c.name), h('div', {}, c.address)),
             btn('Delivered', () => mark(c, 'delivered'), 'pri')))),
         riding && !S.here && btn('Show distances', locate, 'wide'),
         riding && [...groups].map(([name, cs]) => [h('h2', {}, name), cs.map(card)]),
@@ -358,14 +376,24 @@ function boyApp(me) {
   }
 
   // While the app is open: remind after 5 quiet minutes, and once when the cut-off time passes.
-  let cutoffWarned = false, startNag = 0;
+  let cutoffWarned = false;
+  // Before the route is started: one reminder 30 minutes early (6:00) and one alarm at the start time (6:30).
+  function startReminder() {
+    if (S.run || !due().length) return;
+    const [hh, mm] = (S.settings.startTime || '06:30').split(':').map(Number), at = new Date();
+    const late = at.getHours() * 60 + at.getMinutes() - (hh * 60 + mm);
+    if (late < -30 || late > 360) return;
+    const kind = late < 0 ? 'early' : 'late';
+    if (pref(remKey(kind))) return;
+    pref(remKey(kind), '1');
+    const ring = () => late < 0 ? tone([659, 880, 659, 880]) : alarm();
+    if (audio?.state === 'running') ring();
+    else document.addEventListener('pointerdown', () => { unlockSound(); setTimeout(ring, 150); }, { once: true });
+    dialog('Balaji Milk Delivery', h('p', {}, h('strong', {}, late < 0 ? 'You have to start the Balaji Milk Delivery.' : 'Please tap Start route now.')),
+      btn('Start route', () => { document.querySelector('.backdrop').remove(); start(); }, 'pri wide'));
+  }
   timers.push(setInterval(() => {
-    if (!S.run) {
-      const [hh, mm] = (S.settings.startTime || '06:30').split(':').map(Number), at = new Date();
-      const late = at.getHours() * 60 + at.getMinutes() - (hh * 60 + mm);
-      if (late >= 0 && late <= 360 && due().length && Date.now() - startNag > 5 * 60000) { startNag = Date.now(); alarm(); toast('Please tap Start route.'); }
-      return;
-    }
+    if (!S.run) return startReminder();
     if (S.run.finishedAt) return;
     const rest = pending(); if (!rest.length) return;
     const passed = S.route?.cutoffTime && new Date().toTimeString().slice(0, 5) > S.route.cutoffTime;
@@ -386,6 +414,7 @@ function boyApp(me) {
 
 /* ---------- admin ---------- */
 function adminApp(admin, user) {
+  restart = () => adminApp(admin, user);
   const S = { tab: 'today', routes: [], boys: [], customers: [], subs: {}, stops: {}, editC: null, editB: null, routeFor: '', settings: {}, phones: new Set() };
   const body = h('div');
   const tabs = h('div', { className: 'row' });
@@ -404,7 +433,7 @@ function adminApp(admin, user) {
   function todayView() {
     const all = S.customers.filter(c => dueToday(c, S.subs[c.id]));
     const delivered = all.filter(c => S.stops[c.routeId]?.[c.id]?.status === 'delivered').length;
-    return h('div', {}, banner('Today', `${delivered} of ${all.length} customers delivered`, btn('Assign routes', () => go('routes'), 'cta')),
+    return h('div', {}, banner(fullDate(), `${delivered} of ${all.length} customers delivered`, btn('Assign routes', () => go('routes'), 'cta')),
       h('div', { className: 'grid' }, S.routes.map(r => {
       const list = S.customers.filter(c => c.routeId === r.id && dueToday(c, S.subs[c.id]));
       const st = c => S.stops[r.id]?.[c.id]?.status || 'pending';
@@ -550,7 +579,7 @@ function adminApp(admin, user) {
       field('Help phone number', 'helpPhone', { value: x.helpPhone || '', inputMode: 'tel' }),
       field('Help message', 'helpText', { value: x.helpText || '', maxLength: 200 }),
       h('h3', {}, 'Reminders'),
-      field('Remind to start the route at', 'startTime', { type: 'time', required: true, value: x.startTime || '06:30' }),
+      field('Start alarm time (first reminder is 30 minutes earlier)', 'startTime', { type: 'time', required: true, value: x.startTime || '06:30' }),
       field('Web push key (from Firebase Cloud Messaging)', 'vapidKey', { value: x.vapidKey || WEB_PUSH_KEY, autocomplete: 'off' }),
       h('button', { className: 'pri wide' }, 'Save')),
       h('div', {}, h('div', { className: 'card' }, h('h3', {}, admin.name || 'Admin'), h('div', { className: 'mute' }, user.email), btn('Log out', () => signOut(auth), 'danger'))));

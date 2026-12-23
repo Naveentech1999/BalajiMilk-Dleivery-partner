@@ -1,13 +1,22 @@
-# Balaji Milk admin
+# Balaji Milk Delivery
 
-Admin page for adding delivery customers and their milk orders. Saves to Firestore (project bd-deliverypartner).
+One web app for phones and computers. Installable ("Add to Home screen").
 
-- `public/index.html`: the page
-- `firestore.rules`: publish in Firebase console > Firestore Database > Rules
+- Delivery boy signs in with mobile number + password: route, progress tracker, navigation, missed delivery alert.
+- Admin signs in with email + password: today's progress, customers, delivery boys, routes.
 
-Sign in with an email/password user whose UID has a document in the `admins` collection.
+Data is in Firebase project `bd-deliverypartner`.
+
+## Setup
+1. Firebase Authentication: enable Email/Password.
+2. Publish `firestore.rules` in Firestore Database > Rules.
+3. For an admin, add Firestore document `admins/<User UID>` with a `name` field.
 
 ## Host
-Firebase Hosting: `firebase deploy --only hosting --project bd-deliverypartner`
+No build step. The site is the `public` folder.
 
-Vercel: import this repository, preset "Other", output directory `public`. The free Hobby plan is for non-commercial use only.
+- Firebase Hosting: `firebase deploy --only hosting --project bd-deliverypartner`
+- Vercel: import the repository, preset "Other", output directory `public`. Vercel's free Hobby plan is for non-commercial use only.
+
+## Limits
+- The cut-off reminder shows only while the app is open. There are no push notifications.

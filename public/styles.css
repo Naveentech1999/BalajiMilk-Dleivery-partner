@@ -36,6 +36,10 @@ label{display:block;font-size:12px;font-weight:700;color:var(--mute);margin-bott
 @keyframes shimmer{from{background-position:100% 0}to{background-position:0 0}}
 .litres{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-top:8px}.litres>div{border:1px solid var(--line);border-radius:14px;padding:9px 4px;text-align:center;color:var(--mute)}.litres span{display:block;font-size:12px;font-weight:800}.litres b{font-size:18px}.litres>.on{background:var(--soft);color:var(--gtext)}
 .boy .page{padding-bottom:100px}.boy .tabs{grid-template-columns:repeat(4,1fr)}
+.backdrop.party{align-items:center;padding:20px}.party .sheet{border-radius:24px;text-align:center;animation:pop .45s cubic-bezier(.2,1.6,.4,1)}
+@keyframes pop{from{transform:scale(.3);opacity:0}}
+.confetti{position:fixed;left:50%;top:45%;z-index:90;pointer-events:none}.confetti i{position:absolute;width:9px;height:14px;border-radius:2px;animation:burst 2.2s cubic-bezier(.1,.7,.3,1) forwards}
+@keyframes burst{to{transform:translate(var(--x),calc(var(--y) + 140px)) rotate(720deg);opacity:0}}
 .date{font-weight:800;font-size:17px;color:var(--gtext);margin-bottom:8px}
 .big{font-size:38px;font-weight:800}.bar{display:flex;height:12px;border-radius:6px;overflow:hidden;background:var(--line);margin:8px 0}.bar i{display:block}
 .counts{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:8px}.counts button{flex-direction:column;padding:8px 2px}.counts b{font-size:22px}

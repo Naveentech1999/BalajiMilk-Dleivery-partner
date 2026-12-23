@@ -155,6 +155,33 @@ function dialog(title, ...kids) {
   return close;
 }
 
+/* ---------- all delivered: blast, pop-up and fanfare ---------- */
+function blast() {
+  if (!audio || audio.state !== 'running') return;
+  // The bang: a short burst of fading noise.
+  const size = audio.sampleRate * 0.5, buffer = audio.createBuffer(1, size, audio.sampleRate), d = buffer.getChannelData(0);
+  for (let i = 0; i < size; i++) d[i] = (Math.random() * 2 - 1) * (1 - i / size) ** 3;
+  const bang = audio.createBufferSource(); bang.buffer = buffer; bang.connect(audio.destination); bang.start();
+  // Then a rising "ta-da-da-daaa".
+  [[523, 0.25, 0.14], [659, 0.4, 0.14], [784, 0.55, 0.14], [1047, 0.7, 0.8], [784, 0.7, 0.8], [659, 0.7, 0.8]].forEach(([freq, delay, length]) => {
+    const o = audio.createOscillator(), g = audio.createGain(), t = audio.currentTime + delay;
+    o.type = 'triangle'; o.frequency.value = freq; g.gain.setValueAtTime(0.4, t); g.gain.exponentialRampToValueAtTime(0.001, t + length);
+    o.connect(g).connect(audio.destination); o.start(t); o.stop(t + length);
+  });
+}
+function celebrate(count) {
+  blast(); navigator.vibrate?.([200, 80, 200, 80, 400]);
+  const colours = ['#e5551f', '#e5a12f', '#9ccc45', '#355e1d', '#3b82f6', '#ec4899'];
+  const bits = Array.from({ length: 90 }, (_, i) => {
+    const angle = Math.random() * Math.PI * 2, far = 90 + Math.random() * 240;
+    return h('i', { style: `background:${colours[i % colours.length]};--x:${Math.cos(angle) * far}px;--y:${Math.sin(angle) * far}px;animation-delay:${Math.random() * 0.15}s` });
+  });
+  const confetti = h('div', { className: 'confetti', ariaHidden: 'true' }, bits);
+  document.body.append(confetti); setTimeout(() => confetti.remove(), 2600);
+  dialog('All delivered! 🎉', h('p', {}, h('strong', {}, `Well done! All ${count} customers have received milk.`)));
+  document.querySelector('.backdrop').classList.add('party');
+}
+
 /* ---------- permissions ---------- */
 function permissionRows() {
   const box = h('div', { className: 'perms' });
@@ -296,7 +323,7 @@ function boyApp(me) {
     const rest = pending().filter(x => x.id !== c.id);
     const skipped = rest.filter(x => x.order < c.order && !S.warned.has(x.id));
     if (skipped.length) { skipped.forEach(x => S.warned.add(x.id)); warn('You missed an earlier customer:', skipped); }
-    else if (!rest.length && due().every(x => x.id === c.id || stopStatus(x) === 'delivered')) { chime(); toast('All customers delivered. Well done!'); }
+    else if (!rest.length && due().every(x => x.id === c.id || stopStatus(x) === 'delivered')) celebrate(due().length);
     else ding();
   }
   const metres = c => {
@@ -319,7 +346,7 @@ function boyApp(me) {
   function finish() {
     unlockSound();
     const missed = due().filter(c => stopStatus(c) !== 'delivered');
-    if (!missed.length) { chime(); toast('All customers delivered. Well done!'); return save(updateDoc(runRef, { finishedAt: serverTimestamp() })); }
+    if (!missed.length) { toast('All customers delivered. Well done!'); return save(updateDoc(runRef, { finishedAt: serverTimestamp() })); }
     warn(`${missed.length} not delivered. Did you check all customers?`, missed);
     document.querySelector('.sheet').append(h('div', { className: 'row' },
       btn('Keep delivering', () => document.querySelector('.backdrop').remove(), 'pri'),
